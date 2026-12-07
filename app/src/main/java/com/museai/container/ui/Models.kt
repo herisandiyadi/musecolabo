@@ -27,6 +27,8 @@ enum class AccentPreset(
     val label: String,
     val color: Color
 ) {
+    // 6 opsi warna sebagai tag per-akun (mirip Finder labels), bukan palette brand.
+    // Brand palette (R-29) tetap: Teal + Amber + Coral di Theme.kt, aksen Teal.
     TEAL("mint", "Teal", Color(0xFF2DD4BF)),
     YELLOW("amber", "Amber", Color(0xFFD4A24A)),
     PINK("coral", "Coral", Color(0xFFD66A7D)),

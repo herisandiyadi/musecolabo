@@ -73,9 +73,8 @@ fun SessionsPage(
     ) {
         item(key = "sessions_header", contentType = "header") {
             MonitorHeaderBlock(
-                eyebrow = "MUSE MULTI • RUNTIME",
                 title = "Sesi & Memori",
-                subtitle = "Kelola tab aktif di RAM & cookie login",
+                subtitle = "WebView aktif • cookie tersimpan",
                 telemetry = telemetry,
                 onRefresh = onRefreshTelemetry
             )

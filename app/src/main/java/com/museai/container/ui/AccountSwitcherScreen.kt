@@ -2,10 +2,7 @@ package com.museai.container.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -210,7 +207,7 @@ fun AccountSwitcherScreen(
                 }
             }
 
-            // Floating Mobile Bottom Nav Dock + Quick Add FAB (on Akun tab)
+            // Scrim gradient: memberi cue bahwa list bisa scroll di balik nav dock (R-01)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -263,7 +260,7 @@ fun AccountSwitcherScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Tambah",
+                                    text = "Tambah akun",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MuseColors.OnTeal,
                                     maxLines = 1
@@ -384,9 +381,8 @@ private fun AccountsPage(
     ) {
         item(key = "accounts_header", span = { GridItemSpan(2) }, contentType = "header") {
             MonitorHeaderBlock(
-                eyebrow = "MUSE MULTI • CONSOLE",
-                title = "Muse Multi",
-                subtitle = "Multi-Profile Container • muse.ai",
+                title = "Profil Akun",
+                subtitle = "${accounts.size} akun • ${activeCount} aktif",
                 telemetry = telemetry,
                 onRefresh = onRefreshTelemetry
             )
@@ -604,21 +600,17 @@ private fun MobileNavDockItem(
 
 @Composable
 internal fun MonitorHeaderBlock(
-    eyebrow: String,
     title: String,
     subtitle: String,
     telemetry: HomeTelemetry,
     onRefresh: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
+    // Pulse hanya saat sinkronisasi berjalan (R-19): dot "napas" memberi
+    // cue bahwa probe sedang jalan, bukan dekorasi loop tanpa henti.
+    val pulseAlpha by animateFloatAsState(
+        targetValue = if (telemetry.isProbing) 1f else 0.7f,
+        animationSpec = tween(400, easing = FastOutSlowInEasing),
+        label = "sync_pulse"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -626,17 +618,9 @@ internal fun MonitorHeaderBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = eyebrow,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    letterSpacing = 0.7.sp,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = MuseColors.TextSecondary
-            )
             Surface(
                 shape = CircleShape,
                 color = MuseColors.SurfaceRaised,

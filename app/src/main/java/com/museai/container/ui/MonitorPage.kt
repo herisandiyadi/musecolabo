@@ -79,9 +79,8 @@ fun MonitorPage(
     ) {
         item(key = "monitor_header", contentType = "header") {
             MonitorHeaderBlock(
-                eyebrow = "MUSE MULTI • TELEMETRY",
                 title = "System Monitor",
-                subtitle = "Statistik sesi, RAM, storage & probe",
+                subtitle = "Memori • storage • koneksi",
                 telemetry = telemetry,
                 onRefresh = onRefreshTelemetry
             )
@@ -363,11 +362,8 @@ private fun HeroSessionSummaryCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "TOTAL PROFIL TERISOLASI",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 10.sp,
-                                letterSpacing = 0.5.sp
-                            ),
+                            text = "Total profil terisolasi",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MuseColors.YellowInk
                         )
                         Row(
@@ -821,10 +817,7 @@ private fun TelemetryTile(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 0.5.sp
-                    ),
+                    style = MaterialTheme.typography.labelMedium,
                     color = accentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -916,8 +909,8 @@ private fun AccountOpsSummaryCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "MUSE OPS • STATUS AKUN",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.6.sp),
+                        text = "Status akun",
+                        style = MaterialTheme.typography.titleSmall,
                         color = MuseColors.TealInk
                     )
                     Text(
@@ -966,8 +959,8 @@ private fun AccountOpsSummaryCard(
             }
 
             Text(
-                text = "JADWAL TUGAS TERKIRIM",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp, fontSize = 10.sp),
+                text = "Jadwal tugas terkirim",
+                style = MaterialTheme.typography.titleSmall,
                 color = MuseColors.TextMuted
             )
 
@@ -1070,8 +1063,8 @@ private fun AccountQuotaSummaryCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "KUOTA TOKEN MUSE.AI",
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.6.sp),
+                        text = "Kuota token",
+                        style = MaterialTheme.typography.titleSmall,
                         color = MuseColors.TealInk
                     )
                     Text(

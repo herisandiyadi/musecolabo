@@ -25,6 +25,10 @@ import androidx.compose.ui.unit.sp
  * Palet gelap Stack (v1.8.1): tema yang sama dengan Stack v1.1.3+ —
  * navy gelap (#0E1821), kartu #16222E, aksen teal terang #10E0C0.
  * Menggantikan palet terang Neo-Bento (Canvas Cream) sebelumnya.
+ *
+ * Dark-only by design (R-21): multi-tabbed container untuk WebView
+ * dengan sesi panjang. Mata user sudah di layar lama, dark = less fatigue.
+ * Alternatif light tidak ditawarkan karena tidak sesuai use case.
  */
 object MuseColors {
     // === Core surfaces: premium navy / charcoal base ===
@@ -112,6 +116,17 @@ private val MuseDarkColorScheme = darkColorScheme(
     onError = Color.White
 )
 
+/**
+ * Design system shapes — gunakan token ini, jangan hardcode radius (R-11).
+ */
+object MuseShapes {
+    val cardLarge = RoundedCornerShape(20.dp)
+    val cardMedium = RoundedCornerShape(14.dp)
+    val cardSmall = RoundedCornerShape(10.dp)
+    val chip = RoundedCornerShape(8.dp)
+    // CircleShape untuk pill/FAB — import dari foundation.shape
+}
+
 val MuseTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -194,14 +209,18 @@ fun MonitorCanvasBackground(
     )
 }
 
+/**
+ * Card utama — flat by default (R-12). Gunakan shadowElevation hanya
+ * untuk focal point: header card, modal, FAB. Hierarki via border + tone.
+ */
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = MuseShapes.cardLarge,
     containerColor: Color = MuseColors.SurfaceWhite,
     borderColor: Color = MuseColors.BorderSubtle,
     borderWidth: Dp = 1.dp,
-    shadowElevation: Dp = 4.dp,
+    shadowElevation: Dp = 0.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
