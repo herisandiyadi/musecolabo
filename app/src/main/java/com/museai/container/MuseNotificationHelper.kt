@@ -1,5 +1,7 @@
 package com.museai.container
 
+import com.thewilderness.musecolabo.R
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager

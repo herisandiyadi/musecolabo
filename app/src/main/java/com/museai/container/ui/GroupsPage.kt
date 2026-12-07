@@ -241,8 +241,7 @@ private fun GroupListView(
                     Surface(
                         onClick = onCreateClick,
                         shape = RoundedCornerShape(18.dp),
-                        color = MuseColors.Yellow,
-                        border = BorderStroke(2.dp, MuseColors.Ink),
+                        color = MuseColors.Teal,
                         shadowElevation = 4.dp
                     ) {
                         Row(
@@ -253,12 +252,12 @@ private fun GroupListView(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "Buat Grup",
-                                tint = MuseColors.Ink,
+                                tint = MuseColors.OnTeal,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Buat Grup",
-                                color = MuseColors.Ink,
+                                color = MuseColors.OnTeal,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )

@@ -422,7 +422,7 @@ private fun ExpandedQuickBar(
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
                         contentDescription = "Pindah akun cepat",
-                        tint = MuseColors.Yellow
+                        tint = MuseColors.Teal
                     )
                 }
 
@@ -437,7 +437,7 @@ private fun ExpandedQuickBar(
                             text = {
                                 Text(
                                     text = if (isCurrent) "${account.label} (Aktif)" else account.label,
-                                    color = if (isCurrent) MuseColors.Yellow else MuseColors.WorkspaceTextPrimary
+                                    color = if (isCurrent) MuseColors.Teal else MuseColors.WorkspaceTextPrimary
                                 )
                             },
                             leadingIcon = {
@@ -527,7 +527,8 @@ private fun WebShortcutChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = MuseColors.Yellow,
+        color = MuseColors.SurfaceElevated,
+        border = BorderStroke(1.dp, MuseColors.WorkspaceBorder),
         modifier = modifier
     ) {
         Row(

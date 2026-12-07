@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QueryStats
@@ -71,11 +72,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.museai.container.ProxyRepository
 import java.util.Locale
 
 @Composable
@@ -243,27 +246,26 @@ fun AccountSwitcherScreen(
                         Surface(
                             onClick = onAddAccountClick,
                             shape = CircleShape,
-                            color = MuseColors.Yellow,
-                            border = BorderStroke(2.dp, MuseColors.OnYellow),
-                            shadowElevation = 4.dp
+                            color = MuseColors.Teal,
+                            shadowElevation = 6.dp
                         ) {
                             Row(
                                 modifier = Modifier
                                     .height(54.dp)
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = "Tambah Akun",
-                                    tint = MuseColors.OnYellow,
+                                    tint = MuseColors.OnTeal,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = "Tambah",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MuseColors.OnYellow,
+                                    color = MuseColors.OnTeal,
                                     maxLines = 1
                                 )
                             }
@@ -333,6 +335,31 @@ private fun AccountsPage(
     val newCount = remember(accounts) { accounts.count { it.status == AccountStatus.NEW } }
     val maxOpens = remember(accounts) { accounts.maxOfOrNull { it.openCount }?.coerceAtLeast(1) ?: 1 }
 
+    val context = LocalContext.current
+    val proxyRepo = remember(context) { ProxyRepository(context) }
+    var showProxyDialog by remember { mutableStateOf(false) }
+    var proxyActive by remember { mutableStateOf(proxyRepo.loadProxy() != null) }
+
+    if (showProxyDialog) {
+        ProxyConfigDialog(
+            initialValue = proxyRepo.loadProxyString(),
+            onDismiss = { showProxyDialog = false },
+            onSave = { input ->
+                val parsed = ProxyRepository.ProxyConfig.parse(input)
+                proxyRepo.saveProxyString(input)
+                ProxyRepository.applySystemProxy(parsed)
+                proxyActive = parsed != null
+                showProxyDialog = false
+            },
+            onClear = {
+                proxyRepo.saveProxy(null)
+                ProxyRepository.applySystemProxy(null)
+                proxyActive = false
+                showProxyDialog = false
+            }
+        )
+    }
+
     val filteredAccounts = remember(accounts, selectedFilter) {
         when (selectedFilter) {
             AccountFilter.ALL -> accounts
@@ -377,17 +404,49 @@ private fun AccountsPage(
                         style = MaterialTheme.typography.titleMedium,
                         color = MuseColors.Ink
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MuseColors.SurfaceWhite,
-                        border = BorderStroke(1.dp, MuseColors.BorderSubtle)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "${filteredAccounts.size}/${accounts.size} profil",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MuseColors.TealInk,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            onClick = { showProxyDialog = true },
+                            shape = CircleShape,
+                            color = if (proxyActive) MuseColors.TealBg else MuseColors.SurfaceWhite,
+                            border = BorderStroke(
+                                1.dp,
+                                if (proxyActive) MuseColors.TealSoft else MuseColors.BorderSubtle
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lan,
+                                    contentDescription = "Konfigurasi proxy",
+                                    tint = if (proxyActive) MuseColors.Teal else MuseColors.TextMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (proxyActive) "Proxy ON" else "Proxy",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (proxyActive) MuseColors.TealInk else MuseColors.TextMuted
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MuseColors.SurfaceWhite,
+                            border = BorderStroke(1.dp, MuseColors.BorderSubtle)
+                        ) {
+                            Text(
+                                text = "${filteredAccounts.size}/${accounts.size} profil",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MuseColors.TealInk,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -441,9 +500,10 @@ private fun MobileFloatingNavDock(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(30.dp),
-        color = MuseColors.Teal,
-        shadowElevation = 6.dp
+        shape = RoundedCornerShape(26.dp),
+        color = MuseColors.SurfaceRaised,
+        border = BorderStroke(1.dp, MuseColors.BorderSubtle),
+        shadowElevation = 8.dp
     ) {
         Row(
             modifier = Modifier
@@ -487,12 +547,12 @@ private fun MobileNavDockItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val contentColor = if (selected) MuseColors.Ink else MuseColors.OnTeal
+    val contentColor = if (selected) MuseColors.OnTeal else MuseColors.TextSecondary
     Box(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (selected) MuseColors.CanvasBg else Color.Transparent)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (selected) MuseColors.Teal else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
@@ -579,7 +639,8 @@ internal fun MonitorHeaderBlock(
             )
             Surface(
                 shape = CircleShape,
-                color = MuseColors.YellowSoft
+                color = MuseColors.SurfaceRaised,
+                border = BorderStroke(1.dp, MuseColors.BorderSubtle)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -591,12 +652,12 @@ internal fun MonitorHeaderBlock(
                             .size(6.dp)
                             .graphicsLayer { alpha = pulseAlpha }
                             .clip(CircleShape)
-                            .background(MuseColors.TealDeep)
+                            .background(MuseColors.Teal)
                     )
                     Text(
                         text = if (telemetry.isProbing) "SYNC..." else "LIVE • ${telemetry.lastUpdatedText}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MuseColors.YellowInk,
+                        color = MuseColors.TealInk,
                         maxLines = 1
                     )
                 }
@@ -604,14 +665,16 @@ internal fun MonitorHeaderBlock(
         }
 
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MuseColors.Teal,
+            shape = RoundedCornerShape(24.dp),
+            color = MuseColors.SurfaceRaised,
+            border = BorderStroke(1.dp, MuseColors.BorderSubtle),
+            shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(24.dp))
             ) {
                 Box(
                     modifier = Modifier
@@ -619,7 +682,7 @@ internal fun MonitorHeaderBlock(
                         .offset(x = 34.dp, y = (-42).dp)
                         .size(125.dp)
                         .clip(CircleShape)
-                        .background(MuseColors.Yellow)
+                        .background(MuseColors.Teal.copy(alpha = 0.10f))
                 )
                 Box(
                     modifier = Modifier
@@ -627,7 +690,7 @@ internal fun MonitorHeaderBlock(
                         .offset(x = (-74).dp, y = 56.dp)
                         .size(104.dp)
                         .clip(CircleShape)
-                        .background(MuseColors.Pink)
+                        .background(MuseColors.TealBg.copy(alpha = 0.6f))
                 )
 
                 Row(
@@ -638,8 +701,9 @@ internal fun MonitorHeaderBlock(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MuseColors.CanvasBg,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MuseColors.TealBg,
+                        border = BorderStroke(1.dp, MuseColors.TealSoft),
                         modifier = Modifier.size(46.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -690,7 +754,7 @@ internal fun MonitorHeaderBlock(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE3F3EE),
+                            color = MuseColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -699,8 +763,8 @@ internal fun MonitorHeaderBlock(
                     Surface(
                         onClick = onRefresh,
                         shape = CircleShape,
-                        color = MuseColors.Yellow,
-                        border = BorderStroke(2.dp, MuseColors.OnYellow)
+                        color = MuseColors.TealBg,
+                        border = BorderStroke(1.dp, MuseColors.TealSoft)
                     ) {
                         Box(
                             modifier = Modifier.size(40.dp),
@@ -709,7 +773,7 @@ internal fun MonitorHeaderBlock(
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Segarkan telemetri",
-                                tint = MuseColors.OnYellow,
+                                tint = MuseColors.Teal,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -718,6 +782,98 @@ internal fun MonitorHeaderBlock(
             }
         }
     }
+}
+
+@Composable
+private fun ProxyConfigDialog(
+    initialValue: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    var text by remember { mutableStateOf(initialValue) }
+    val parsed = remember(text) { ProxyRepository.ProxyConfig.parse(text) }
+    val isValid = text.isBlank() || parsed != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lan,
+                    contentDescription = null,
+                    tint = MuseColors.Teal,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Konfigurasi Proxy",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MuseColors.Ink
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Masukkan proxy dengan format:\nhost:port:user:pass",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MuseColors.TextSecondary
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = !isValid,
+                    placeholder = {
+                        Text(
+                            text = "23.26.35.246:12324:user:pass",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MuseColors.Teal,
+                        cursorColor = MuseColors.Teal
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (parsed != null) {
+                    Text(
+                        text = "✓ ${parsed.host}:${parsed.port} (auth: ${parsed.user})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MuseColors.TealInk
+                    )
+                } else if (text.isNotBlank()) {
+                    Text(
+                        text = "Format tidak valid. Harus 4 bagian dipisah titik dua.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MuseColors.PinkDeep
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(text) },
+                enabled = isValid
+            ) {
+                Text("Simpan & Terapkan", color = if (isValid) MuseColors.Teal else MuseColors.TextMuted)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onClear) {
+                    Text("Hapus", color = MuseColors.PinkDeep)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Batal", color = MuseColors.TextMuted)
+                }
+            }
+        },
+        containerColor = MuseColors.SurfaceWhite
+    )
 }
 
 @Composable
@@ -730,7 +886,8 @@ private fun DarkPillFilterDock(
 ) {
     Surface(
         shape = CircleShape,
-        color = MuseColors.Teal,
+        color = MuseColors.SurfaceWhite,
+        border = BorderStroke(1.dp, MuseColors.BorderSubtle),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -752,7 +909,7 @@ private fun DarkPillFilterDock(
                         .weight(1f)
                         .height(38.dp)
                         .clip(CircleShape)
-                        .background(if (selected) MuseColors.CanvasBg else Color.Transparent)
+                        .background(if (selected) MuseColors.Teal else Color.Transparent)
                         .clickable { onFilterSelected(filter) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -765,17 +922,17 @@ private fun DarkPillFilterDock(
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                             ),
-                            color = if (selected) MuseColors.Ink else MuseColors.OnTeal,
+                            color = if (selected) MuseColors.OnTeal else MuseColors.TextSecondary,
                             maxLines = 1
                         )
                         Surface(
                             shape = CircleShape,
-                            color = if (selected) MuseColors.Yellow else Color.White.copy(alpha = 0.16f)
+                            color = if (selected) MuseColors.OnTeal.copy(alpha = 0.18f) else MuseColors.SurfaceSand
                         ) {
                             Text(
                                 text = "$count",
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-                                color = if (selected) MuseColors.OnYellow else MuseColors.OnTeal,
+                                color = if (selected) MuseColors.OnTeal else MuseColors.TextMuted,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }

@@ -71,7 +71,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-private const val FILE_PROVIDER_AUTHORITY = "com.museai.container.fileprovider"
+private const val FILE_PROVIDER_AUTHORITY = "com.thewilderness.musecolabo.fileprovider"
 private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
 
 class MainActivity : ComponentActivity() {
@@ -183,6 +183,11 @@ class MainActivity : ComponentActivity() {
         accountRepository = AccountRepository(this)
         groupRepository = GroupRepository(this)
         RelayLog.init(this)
+
+        // Apply saved proxy at startup
+        val proxyRepo = ProxyRepository(this)
+        proxyRepo.loadProxy()?.let { ProxyRepository.applySystemProxy(it) }
+
         groups = groupRepository.loadGroups()
         groupMessages = groupRepository.loadMessages()
         telemetryCollector = TelemetryCollector(this)

@@ -27,59 +27,66 @@ import androidx.compose.ui.unit.sp
  * Menggantikan palet terang Neo-Bento (Canvas Cream) sebelumnya.
  */
 object MuseColors {
-    val CanvasBg = Color(0xFF0E1821)
-    val SurfaceWhite = Color(0xFF16222E)
-    val SurfaceSand = Color(0xFF1A2835)
-    val Ink = Color(0xFFEDF4F5)
+    // === Core surfaces: premium navy / charcoal base ===
+    val CanvasBg = Color(0xFF0B1118)
+    val SurfaceWhite = Color(0xFF141E2A)
+    val SurfaceSand = Color(0xFF1A2635)
+    val SurfaceRaised = Color(0xFF1F2C3C)
+    val Ink = Color(0xFFECF3F7)
 
-    val TextPrimary = Color(0xFFEAF2F4)
-    val TextSecondary = Color(0xFF9DB4BE)
-    val TextMuted = Color(0xFF7C93A0)
+    val TextPrimary = Color(0xFFECF3F7)
+    val TextSecondary = Color(0xFF9FB4C2)
+    val TextMuted = Color(0xFF6E8596)
 
-    val Teal = Color(0xFF10E0C0)
-    val TealDeep = Color(0xFF0CC7AB)
+    // === Primary accent: restrained teal ===
+    val Teal = Color(0xFF2DD4BF)
+    val TealDeep = Color(0xFF14B8A6)
     val TealSoft = Color(0xFF123F3A)
-    val TealBg = Color(0xFF0F2E2A)
-    val TealInk = Color(0xFF7DF0DD)
-    /** Teks gelap di atas permukaan teal terang (chip terpilih, tombol). */
+    val TealBg = Color(0xFF0D2A28)
+    val TealInk = Color(0xFF7FE7D7)
+    /** Dark ink readable on top of bright teal. */
     val OnTeal = Color(0xFF052723)
-    /** Teks gelap di atas permukaan kuning (chip terpilih, tombol). */
-    val OnYellow = Color(0xFF3A2A00)
+    /** Dark ink readable on amber warning surfaces. */
+    val OnYellow = Color(0xFF2A1F00)
 
-    val Yellow = Color(0xFFF6B531)
-    val YellowSoft = Color(0xFF4A3A10)
-    val YellowBg = Color(0xFF2A2410)
-    val YellowInk = Color(0xFFFFD97A)
+    // === Warning / highlight: muted amber, used sparingly ===
+    val Yellow = Color(0xFFD4A24A)
+    val YellowSoft = Color(0xFF2F2614)
+    val YellowBg = Color(0xFF231C0F)
+    val YellowInk = Color(0xFFE8C77E)
 
-    val Pink = Color(0xFFF4768B)
-    val PinkSoft = Color(0xFF3D1E28)
-    val PinkBg = Color(0xFF2A1620)
-    val PinkDeep = Color(0xFFFF8FA3)
+    // === Danger / offline: desaturated coral ===
+    val Pink = Color(0xFFE5506A)
+    val PinkSoft = Color(0xFF2D1821)
+    val PinkBg = Color(0xFF221319)
+    val PinkDeep = Color(0xFFF08199)
 
-    val Lavender = Color(0xFFAFAAF5)
-    val LavenderSoft = Color(0xFF26264A)
-    val LavenderBg = Color(0xFF1D1D33)
-    val LavenderDeep = Color(0xFFC9C6FF)
+    // === Info / neutral accent: cool steel-blue (replaces saturated violet) ===
+    val Lavender = Color(0xFF8AA3C4)
+    val LavenderSoft = Color(0xFF1C2838)
+    val LavenderBg = Color(0xFF17212F)
+    val LavenderDeep = Color(0xFFB4C6DF)
 
-    val Orange = Color(0xFFF59A5B)
-    val OrangeSoft = Color(0xFF3D2A18)
-    val OrangeBg = Color(0xFF2E2113)
-    val OrangeInk = Color(0xFFFFC79B)
+    // === Secondary accent: warm sand (replaces saturated orange) ===
+    val Orange = Color(0xFFC9995F)
+    val OrangeSoft = Color(0xFF2B2314)
+    val OrangeBg = Color(0xFF221B10)
+    val OrangeInk = Color(0xFFE5BE87)
 
-    val BorderSubtle = Color(0xFF21303F)
-    val BorderStrong = Color(0xFF2E4256)
+    val BorderSubtle = Color(0xFF223040)
+    val BorderStrong = Color(0xFF2F4256)
 
-    // Dark workspace tokens for WebView screen (muse.ai)
-    val ObsidianBg = Color(0xFF060A07)
-    val SurfaceGlass = Color(0xEB1B1B1F)
-    val SurfaceElevated = Color(0xFF141816)
-    val MintPrimary = Color(0xFF7BF1A8)
-    val MintBright = Color(0xFFA3F7BE)
-    val InkOnMint = Color(0xFF06110A)
-    val WorkspaceTextPrimary = Color(0xFFF7F7F5)
-    val WorkspaceTextSecondary = Color(0xFFB7C0B9)
-    val WorkspaceTextMuted = Color(0xFF8A948D)
-    val WorkspaceBorder = Color(0x33FFFFFF)
+    // Workspace controls share the same navy / teal design language.
+    val ObsidianBg = Color(0xFF070C12)
+    val SurfaceGlass = Color(0xF2111924)
+    val SurfaceElevated = Color(0xFF182330)
+    val MintPrimary = Teal
+    val MintBright = TealInk
+    val InkOnMint = OnTeal
+    val WorkspaceTextPrimary = TextPrimary
+    val WorkspaceTextSecondary = TextSecondary
+    val WorkspaceTextMuted = TextMuted
+    val WorkspaceBorder = Color(0x332DD4BF)
 
     val StatusActive = Teal
     val StatusNew = Yellow
@@ -190,11 +197,11 @@ fun MonitorCanvasBackground(
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     containerColor: Color = MuseColors.SurfaceWhite,
     borderColor: Color = MuseColors.BorderSubtle,
     borderWidth: Dp = 1.dp,
-    shadowElevation: Dp = 2.dp,
+    shadowElevation: Dp = 4.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {

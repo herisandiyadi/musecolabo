@@ -246,16 +246,16 @@ private fun HeroSessionSummaryCard(
     val activePercent = (activeRatio * 100f).toInt()
 
     BentoCard(
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MuseColors.YellowBg,
-        borderColor = MuseColors.YellowSoft,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MuseColors.SurfaceRaised,
+        borderColor = MuseColors.BorderSubtle,
         borderWidth = 1.dp,
-        shadowElevation = 0.dp
+        shadowElevation = 6.dp
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(24.dp))
         ) {
             Box(
                 modifier = Modifier
@@ -263,7 +263,7 @@ private fun HeroSessionSummaryCard(
                     .offset(x = 34.dp, y = (-42).dp)
                     .size(135.dp)
                     .clip(CircleShape)
-                    .background(MuseColors.YellowSoft.copy(alpha = 0.72f))
+                    .background(MuseColors.Teal.copy(alpha = 0.08f))
             )
 
             Column(
@@ -474,11 +474,11 @@ private fun HeroActivityAndDistributionCard(
     val weekTotal = remember(dailyActivity) { dailyActivity.sumOf { it.count } }
 
     BentoCard(
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MuseColors.Teal,
-        borderColor = MuseColors.TealDeep,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MuseColors.SurfaceRaised,
+        borderColor = MuseColors.BorderSubtle,
         borderWidth = 1.dp,
-        shadowElevation = 0.dp
+        shadowElevation = 6.dp
     ) {
         Column(
             modifier = Modifier
@@ -495,22 +495,23 @@ private fun HeroActivityAndDistributionCard(
                     Text(
                         text = "Aktivitas Sesi 7 Hari",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
+                        color = MuseColors.TextPrimary
                     )
                     Text(
                         text = "Distribusi pembukaan profil & tren harian",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFD5EFE7)
+                        color = MuseColors.TextSecondary
                     )
                 }
                 Surface(
                     shape = CircleShape,
-                    color = MuseColors.YellowSoft
+                    color = MuseColors.TealBg,
+                    border = BorderStroke(1.dp, MuseColors.TealSoft)
                 ) {
                     Text(
                         text = "$weekTotal sesi",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MuseColors.YellowInk,
+                        color = MuseColors.TealInk,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -522,14 +523,14 @@ private fun HeroActivityAndDistributionCard(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(MuseColors.TealDeep),
+                        .background(MuseColors.SurfaceSand),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (accounts.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(MuseColors.TealSoft.copy(alpha = 0.4f))
+                                .background(MuseColors.SurfaceSand)
                         )
                     } else {
                         accounts.forEach { acc ->

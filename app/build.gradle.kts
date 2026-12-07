@@ -14,11 +14,11 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.museai.container"
+    namespace = "com.thewilderness.musecolabo"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.museai.container"
+        applicationId = "com.thewilderness.musecolabo"
         minSdk = 26
         targetSdk = 34
         versionCode = 30

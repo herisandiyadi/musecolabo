@@ -182,11 +182,10 @@ fun AddAccountSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = CircleShape,
-                border = BorderStroke(2.dp, MuseColors.Ink),
+                shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MuseColors.Yellow,
-                    contentColor = MuseColors.Ink,
+                    containerColor = MuseColors.Teal,
+                    contentColor = MuseColors.OnTeal,
                     disabledContainerColor = MuseColors.SurfaceSand,
                     disabledContentColor = MuseColors.TextMuted
                 )
