@@ -2,24 +2,18 @@ package com.museai.container
 
 import android.Manifest
 import android.app.Activity
-import android.app.DownloadManager
 import android.content.BroadcastReceiver
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.SystemClock
-import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.Display
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -32,12 +26,18 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
 import com.museai.container.ui.AppThemeMode
 import com.museai.container.ui.LocalMuseWallpaper
@@ -60,6 +60,7 @@ import com.museai.container.ui.AccountStatus
 import com.museai.container.ui.AccountSwitcherScreen
 import com.museai.container.ui.AddAccountSheet
 import com.museai.container.ui.DailyActivityPoint
+import com.museai.container.ui.DownloadProgressOverlay
 import com.museai.container.ui.GroupAttachment
 import com.museai.container.ui.HomeTab
 import com.museai.container.ui.LocalGroup
@@ -94,6 +95,10 @@ class MainActivity : ComponentActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
@@ -314,6 +319,7 @@ class MainActivity : ComponentActivity() {
         dailyActivity = accountRepository.loadRecentDailyActivity()
         MuseNotificationHelper.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
+        requestLegacyStoragePermissionIfNeeded()
         handleNotificationIntent(intent)
         ContextCompat.registerReceiver(
             this,
@@ -344,6 +350,12 @@ class MainActivity : ComponentActivity() {
             MuseVaultTheme(darkTheme = effectiveDark) {
                 CompositionLocalProvider(LocalMuseWallpaper provides (wallpaperState to customWallpaperBitmap)) {
                 val activeAccount = accounts.firstOrNull { it.id == activeAccountId }
+                val activeDownloads by MuseDownloadController.tasks.collectAsState()
+                val historyVersion by DownloadHistoryRepository.version.collectAsState()
+
+                LaunchedEffect(historyVersion) {
+                    downloadHistory = DownloadHistoryRepository.load(this@MainActivity)
+                }
 
                 LaunchedEffect(activeAccountId, selectedHomeTab, isDarkTheme) {
                     configureSystemBars(isHome = activeAccountId == null, isDark = isDarkTheme)
@@ -360,6 +372,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                Box(modifier = Modifier.fillMaxSize()) {
                 if (activeAccount == null) {
                     AccountSwitcherScreen(
                         accounts = accounts,
@@ -463,6 +476,10 @@ class MainActivity : ComponentActivity() {
                             DownloadHistoryRepository.clear(this)
                             downloadHistory = emptyList()
                         },
+                        activeDownloads = activeDownloads,
+                        onCancelDownload = { taskId ->
+                            MuseDownloadController.cancel(this@MainActivity, taskId)
+                        },
                         onExportBackup = {
                             val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
                                 .format(java.util.Date())
@@ -535,6 +552,26 @@ class MainActivity : ComponentActivity() {
                     stageAccountId = relayStageAccountId,
                     accounts = accounts
                 )
+
+                DownloadProgressOverlay(
+                    tasks = activeDownloads,
+                    onCancel = { taskId -> MuseDownloadController.cancel(this@MainActivity, taskId) },
+                    onDismiss = { taskId -> MuseDownloadController.dismiss(taskId) },
+                    onOpenFile = { task ->
+                        task.savedUri?.let { uri ->
+                            MuseDownloadController.openDownloadedFile(this@MainActivity, uri, task.mimeType)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            start = 14.dp,
+                            end = 14.dp,
+                            bottom = if (activeAccount == null) 86.dp else 16.dp
+                        )
+                )
+                }
                 }
             }
         }
@@ -825,31 +862,6 @@ class MainActivity : ComponentActivity() {
         return "log-$safe.txt"
     }
 
-    private fun saveTextToDownloads(fileName: String, text: String): Boolean {
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                }
-                val uri = contentResolver.insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
-                ) ?: error("URI unduhan null")
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(text.toByteArray())
-                } ?: error("stream unduhan null")
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS
-                )
-                File(dir, fileName).writeText(text)
-            }
-            true
-        }.getOrDefault(false)
-    }
-
     private fun shareText(subject: String, text: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -861,23 +873,26 @@ class MainActivity : ComponentActivity() {
 
     private fun downloadGroupTranscript(group: LocalGroup) {
         val fileName = transcriptFileName(group)
-        val ok = saveTextToDownloads(fileName, buildTranscript(group))
-        Toast.makeText(
-            this,
-            if (ok) "Log tersimpan: Unduhan/$fileName" else "Gagal menyimpan log",
-            Toast.LENGTH_LONG
-        ).show()
+        val bytes = buildTranscript(group).toByteArray(Charsets.UTF_8)
+        MuseDownloadController.saveBytesAsDownload(
+            context = this,
+            bytes = bytes,
+            fileName = fileName,
+            mimeType = "text/plain",
+            source = "Transkrip Grup"
+        )
     }
 
     private fun downloadTechLog() {
         val fileName = "log-teknis-estafet.txt"
         val text = RelayLog.fullText().ifBlank { "(log teknis masih kosong)" }
-        val ok = saveTextToDownloads(fileName, text)
-        Toast.makeText(
-            this,
-            if (ok) "Log teknis tersimpan: Unduhan/$fileName" else "Gagal menyimpan log teknis",
-            Toast.LENGTH_LONG
-        ).show()
+        MuseDownloadController.saveBytesAsDownload(
+            context = this,
+            bytes = text.toByteArray(Charsets.UTF_8),
+            fileName = fileName,
+            mimeType = "text/plain",
+            source = "Log Teknis"
+        )
     }
 
     // ------------------------------------------------------------------
@@ -1685,7 +1700,7 @@ class MainActivity : ComponentActivity() {
         RelayLog.add(tag, "jangkar teks ${account.label}: kemunculan prompt di baseline=$baseOcc")
 
         suspend fun finishTurn(reply: String): RelayTurnResult {
-            val replyAttachment = captureReplyAttachment(webView, baseLinks)
+            val replyAttachment = captureReplyAttachment(account.id, webView, baseLinks)
             return RelayTurnResult(reply.take(6_000), replyAttachment)
         }
 
@@ -1831,6 +1846,7 @@ class MainActivity : ComponentActivity() {
     /** Lampiran baru yang dibagikan akun di balasannya (bila ada) — diunduh
      *  dari sesinya supaya masuk ke grup sebagai lampiran balasan itu. */
     private suspend fun captureReplyAttachment(
+        accountId: String,
         webView: WebView,
         baseLinks: List<GroupRelay.AttachmentLink>
     ): GroupAttachment? {
@@ -1838,51 +1854,30 @@ class MainActivity : ComponentActivity() {
         val baseHrefs = baseLinks.map { it.href }.toSet()
         val fresh = now.firstOrNull { it.href !in baseHrefs } ?: return null
         RelayLog.add("ESTAFET", "lampiran balasan terdeteksi: ${fresh.name} (${fresh.href.take(120)})")
-        return downloadSessionFile(fresh)
+        return downloadSessionFile(accountId, fresh)
     }
 
-    private suspend fun downloadSessionFile(link: GroupRelay.AttachmentLink): GroupAttachment? {
+    private suspend fun downloadSessionFile(
+        accountId: String,
+        link: GroupRelay.AttachmentLink
+    ): GroupAttachment? {
         return withContext(Dispatchers.IO) {
             runCatching {
                 val url = if (link.href.startsWith("http")) link.href else "https://muse.ai" + link.href
                 val safeName = link.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_").take(100)
                     .ifBlank { "lampiran" }
-                val tempDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                    ?: return@runCatching null
-                val tempName = UUID.randomUUID().toString().take(8) + "_$safeName"
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                val request = DownloadManager.Request(Uri.parse(url)).apply {
-                    CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
-                    setTitle("Lampiran estafet: $safeName")
-                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
-                    setDestinationInExternalFilesDir(
-                        this@MainActivity, Environment.DIRECTORY_DOWNLOADS, tempName
-                    )
-                }
-                val downloadId = dm.enqueue(request)
-                val deadline = System.currentTimeMillis() + 60_000L
-                var done = false
-                while (System.currentTimeMillis() < deadline) {
-                    val status = dm.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                        } else -1
-                    }
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        done = true
-                        break
-                    }
-                    if (status == DownloadManager.STATUS_FAILED) break
-                    delay(1_000L)
-                }
-                if (!done) return@runCatching null
-                val tempFile = File(tempDir, tempName)
-                if (!tempFile.exists() || tempFile.length() == 0L) return@runCatching null
                 val dir = File(filesDir, "group_attachments").apply { mkdirs() }
-                val dest = File(dir, tempName)
-                if (!tempFile.renameTo(dest)) {
-                    tempFile.copyTo(dest, overwrite = true)
-                    tempFile.delete()
+                val dest = File(dir, UUID.randomUUID().toString().take(8) + "_$safeName")
+                val ok = MuseDownloadController.downloadUrlToFile(
+                    context = this@MainActivity,
+                    urlString = url,
+                    profileId = accountId,
+                    isMultiProfileSupported = webViewManager.isMultiProfileSupported,
+                    destFile = dest
+                )
+                if (!ok || !dest.exists() || dest.length() == 0L) {
+                    runCatching { if (dest.exists()) dest.delete() }
+                    return@runCatching null
                 }
                 val ext = safeName.substringAfterLast('.', "").lowercase()
                 GroupAttachment(
@@ -2176,6 +2171,13 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun requestLegacyStoragePermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
 

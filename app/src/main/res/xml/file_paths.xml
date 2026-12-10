@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="group_attachments" path="group_attachments/" />
+    <external-path name="public_downloads" path="Download/" />
+    <external-files-path name="app_external_downloads" path="Download/" />
 </paths>

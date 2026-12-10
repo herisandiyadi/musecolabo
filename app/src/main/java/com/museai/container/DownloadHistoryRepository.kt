@@ -1,6 +1,9 @@
 package com.museai.container
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -19,6 +22,9 @@ object DownloadHistoryRepository {
     private const val PREFS_NAME = "muse_download_history"
     private const val KEY_ENTRIES = "entries_json"
     private const val MAX_ENTRIES = 50
+
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version.asStateFlow()
 
     @Synchronized
     fun record(
@@ -43,6 +49,7 @@ object DownloadHistoryRepository {
             )
         )
         save(context, current.take(MAX_ENTRIES))
+        _version.value = _version.value + 1
     }
 
     @Synchronized
@@ -74,6 +81,7 @@ object DownloadHistoryRepository {
     fun clear(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().remove(KEY_ENTRIES).apply()
+        _version.value = _version.value + 1
     }
 
     private fun save(context: Context, entries: List<DownloadHistoryEntry>) {

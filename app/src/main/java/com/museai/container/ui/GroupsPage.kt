@@ -1,19 +1,11 @@
 package com.museai.container.ui
 
-import com.museai.container.DownloadHistoryRepository
-
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import android.webkit.MimeTypeMap
 import android.widget.Toast
+import com.museai.container.DownloadHistoryRepository
+import com.museai.container.MuseDownloadController
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -111,9 +103,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1700,85 +1689,24 @@ private fun PendingAttachmentChip(
 }
 
 private fun downloadAttachment(context: Context, uriString: String, fileName: String?) {
-    Thread {
-        val main = Handler(Looper.getMainLooper())
-        try {
-            val uri = Uri.parse(uriString)
-            val base = (fileName?.takeIf { it.isNotBlank() } ?: "lampiran")
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            val ext = base.substringAfterLast('.', "").lowercase()
-            val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                ?: context.contentResolver.getType(uri)
-                ?: "application/octet-stream"
-            val input = if (uri.scheme == "file") {
-                FileInputStream(File(uri.path ?: throw IllegalStateException("path kosong")))
-            } else {
-                context.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("tidak bisa membaca berkas")
-            }
-            val savedName: String
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, base)
-                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val destUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("MediaStore gagal membuat berkas")
-                input.use { src ->
-                    resolver.openOutputStream(destUri)?.use { dst -> src.copyTo(dst) }
-                        ?: throw IllegalStateException("tidak bisa menulis berkas")
-                }
-                values.clear()
-                values.put(MediaStore.Downloads.IS_PENDING, 0)
-                resolver.update(destUri, values, null, null)
-                savedName = base
-            } else {
-                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                if (!downloads.exists()) downloads.mkdirs()
-                var target = File(downloads, base)
-                var n = 1
-                while (target.exists()) {
-                    val stem = base.substringBeforeLast('.', base)
-                    val extPart = base.substringAfterLast('.', "")
-                    target = File(
-                        downloads,
-                        if (extPart.isEmpty() || extPart == base) "$stem ($n)" else "$stem ($n).$extPart"
-                    )
-                    n++
-                }
-                input.use { src ->
-                    FileOutputStream(target).use { dst -> src.copyTo(dst) }
-                }
-                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mimeType), null)
-                savedName = target.name
-            }
-            DownloadHistoryRepository.record(
-                context = context,
-                fileName = savedName,
-                source = "Grup",
-                status = "Berhasil",
-                detail = "Tersimpan di folder Download",
-                mimeType = mimeType
-            )
-            main.post {
-                Toast.makeText(context, "Tersimpan di Download: $savedName", Toast.LENGTH_LONG).show()
-            }
-        } catch (e: Exception) {
-            DownloadHistoryRepository.record(
-                context = context,
-                fileName = fileName ?: "lampiran",
-                source = "Grup",
-                status = "Gagal",
-                detail = e.message ?: "Gagal mengunduh"
-            )
-            main.post {
-                Toast.makeText(context, "Gagal mengunduh: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }.start()
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull()
+    if (uri == null) {
+        DownloadHistoryRepository.record(
+            context = context,
+            fileName = fileName ?: "lampiran",
+            source = "Grup",
+            status = "Gagal",
+            detail = "URI lampiran tidak valid"
+        )
+        Toast.makeText(context, "Gagal mengunduh: tautan berkas tidak valid", Toast.LENGTH_LONG).show()
+        return
+    }
+    MuseDownloadController.enqueueLocalUriCopy(
+        context = context,
+        sourceUri = uri,
+        fileName = fileName,
+        source = "Grup"
+    )
 }
 
 @Composable

@@ -71,7 +71,7 @@ class TelemetryCollector(private val context: Context) {
 
         runCatching {
             val url = URL(MuseAccount.MUSE_BASE_URL)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            val conn = ProxyRepository.openHttpConnection(context, url).apply {
                 requestMethod = "HEAD"
                 connectTimeout = 4500
                 readTimeout = 4500
@@ -81,7 +81,7 @@ class TelemetryCollector(private val context: Context) {
             try {
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_BAD_METHOD || code == HttpURLConnection.HTTP_NOT_IMPLEMENTED) {
-                    val getConn = (url.openConnection() as HttpURLConnection).apply {
+                    val getConn = ProxyRepository.openHttpConnection(context, url).apply {
                         requestMethod = "GET"
                         connectTimeout = 4500
                         readTimeout = 4500

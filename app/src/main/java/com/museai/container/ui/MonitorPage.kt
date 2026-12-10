@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Upload
@@ -39,6 +40,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.museai.container.DownloadHistoryEntry
+import com.museai.container.DownloadStatus
+import com.museai.container.DownloadTaskState
+import com.museai.container.MuseDownloadController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,6 +79,8 @@ fun MonitorPage(
     onRefreshTelemetry: () -> Unit,
     downloadHistory: List<DownloadHistoryEntry> = emptyList(),
     onClearDownloadHistory: () -> Unit = {},
+    activeDownloads: List<DownloadTaskState> = emptyList(),
+    onCancelDownload: (String) -> Unit = {},
     isGridAccounts: Boolean = true,
     onSetGridAccounts: (Boolean) -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.DARK,
@@ -218,6 +226,8 @@ fun MonitorPage(
             item(key = "download_history", contentType = "download_history") {
                 DownloadHistoryCard(
                     entries = downloadHistory,
+                    activeDownloads = activeDownloads,
+                    onCancelDownload = onCancelDownload,
                     onClear = onClearDownloadHistory
                 )
             }
@@ -1213,11 +1223,16 @@ private fun AccountQuotaSummaryCard(
 @Composable
 private fun DownloadHistoryCard(
     entries: List<DownloadHistoryEntry>,
+    activeDownloads: List<DownloadTaskState> = emptyList(),
+    onCancelDownload: (String) -> Unit = {},
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val adaptive = LocalMuseAdaptive.current
     val timeFormatter = remember { SimpleDateFormat("dd MMM · HH:mm", Locale("id", "ID")) }
+    val runningDownloads = remember(activeDownloads) {
+        activeDownloads.filter { it.status == DownloadStatus.RUNNING }
+    }
 
     BentoCard(
         modifier = modifier.fillMaxWidth(),
@@ -1242,8 +1257,13 @@ private fun DownloadHistoryCard(
                         style = MaterialTheme.typography.titleMedium,
                         color = MuseColors.TextPrimary
                     )
+                    val subtitleText = when {
+                        runningDownloads.isNotEmpty() -> "${runningDownloads.size} sedang mengunduh · ${entries.size} riwayat"
+                        entries.isEmpty() -> "Belum ada unduhan tercatat"
+                        else -> "${entries.size} unduhan terbaru"
+                    }
                     Text(
-                        text = if (entries.isEmpty()) "Belum ada unduhan tercatat" else "${entries.size} unduhan terbaru",
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MuseColors.TextMuted
                     )
@@ -1261,6 +1281,92 @@ private fun DownloadHistoryCard(
                             color = MuseColors.TextSecondary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
+                    }
+                }
+            }
+
+            if (runningDownloads.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    runningDownloads.forEach { task ->
+                        Surface(
+                            shape = MuseShapes.cardMedium,
+                            color = MuseColors.TealBg,
+                            border = BorderStroke(1.dp, MuseColors.TealSoft),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = task.fileName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MuseColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = task.detail.ifBlank {
+                                                MuseDownloadController.formatProgressDetail(
+                                                    task.downloadedBytes,
+                                                    task.totalBytes
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MuseColors.TealInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onCancelDownload(task.id) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Batalkan unduhan",
+                                            tint = MuseColors.TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                val fraction = task.progressFraction
+                                if (fraction != null) {
+                                    LinearProgressIndicator(
+                                        progress = { fraction },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(CircleShape),
+                                        color = MuseColors.Teal,
+                                        trackColor = MuseColors.SurfaceWhite,
+                                        strokeCap = StrokeCap.Round
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(CircleShape),
+                                        color = MuseColors.Teal,
+                                        trackColor = MuseColors.SurfaceWhite,
+                                        strokeCap = StrokeCap.Round
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

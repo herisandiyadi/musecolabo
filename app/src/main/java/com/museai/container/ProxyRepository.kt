@@ -4,6 +4,12 @@ import android.content.Context
 import android.util.Base64
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import java.net.Authenticator
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
+import java.net.Proxy
+import java.net.URL
 
 /**
  * Menyimpan dan menerapkan konfigurasi proxy HTTP ke semua WebView.
@@ -80,11 +86,55 @@ class ProxyRepository(context: Context) {
         private const val PREFS_NAME = "muse_proxy_config"
         private const val KEY_PROXY = "proxy_string"
 
+        @Volatile
+        private var activeProxyAuthConfig: ProxyConfig? = null
+
+        /**
+         * Mendaftarkan Authenticator JVM untuk proxy HTTP yang membutuhkan kredensial
+         * sehingga koneksi HttpURLConnection aplikasi (unduhan & telemetri) melewati proxy yang sama.
+         */
+        fun installJvmProxyAuthenticator(config: ProxyConfig?) {
+            val withAuth = config?.takeIf { it.user.isNotEmpty() }
+            activeProxyAuthConfig = withAuth
+            if (withAuth == null) {
+                Authenticator.setDefault(null)
+                return
+            }
+            Authenticator.setDefault(object : Authenticator() {
+                override fun getPasswordAuthentication(): PasswordAuthentication? {
+                    val active = activeProxyAuthConfig ?: return null
+                    val matchesHost = requestingHost.isNullOrBlank() ||
+                        requestingHost.equals(active.host, ignoreCase = true)
+                    return if (requestorType == RequestorType.PROXY || matchesHost) {
+                        PasswordAuthentication(active.user, active.pass.toCharArray())
+                    } else {
+                        null
+                    }
+                }
+            })
+        }
+
+        /** Membuka HttpURLConnection yang otomatis mengikuti konfigurasi proxy aktif aplikasi. */
+        fun openHttpConnection(context: Context, url: URL): HttpURLConnection {
+            val proxyConfig = ProxyRepository(context.applicationContext).loadProxy()
+            if (proxyConfig == null) {
+                return url.openConnection() as HttpURLConnection
+            }
+            installJvmProxyAuthenticator(proxyConfig)
+            val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyConfig.host, proxyConfig.port))
+            return (url.openConnection(proxy) as HttpURLConnection).apply {
+                if (proxyConfig.user.isNotEmpty() && url.protocol.equals("http", ignoreCase = true)) {
+                    setRequestProperty("Proxy-Authorization", proxyConfig.authHeader)
+                }
+            }
+        }
+
         /**
          * Terapkan proxy ke semua WebView via ProxyController.
          * Panggil setelah loadProxy() atau saat user update setting.
          */
         fun applySystemProxy(config: ProxyConfig?, onComplete: ((Boolean) -> Unit)? = null) {
+            installJvmProxyAuthenticator(config)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
                 onComplete?.invoke(false)
                 return

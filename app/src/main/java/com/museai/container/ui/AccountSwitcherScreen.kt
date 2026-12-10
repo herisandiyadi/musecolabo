@@ -1,6 +1,7 @@
 package com.museai.container.ui
 
 import com.museai.container.DownloadHistoryEntry
+import com.museai.container.DownloadTaskState
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -130,6 +131,8 @@ fun AccountSwitcherScreen(
     onToggleTheme: () -> Unit = {},
     downloadHistory: List<DownloadHistoryEntry> = emptyList(),
     onClearDownloadHistory: () -> Unit = {},
+    activeDownloads: List<DownloadTaskState> = emptyList(),
+    onCancelDownload: (String) -> Unit = {},
     isGridAccounts: Boolean = true,
     onSetGridAccounts: (Boolean) -> Unit = {},
     themeMode: AppThemeMode = AppThemeMode.DARK,
@@ -250,6 +253,8 @@ fun AccountSwitcherScreen(
                                     onRefreshTelemetry = onRefreshTelemetry,
                                     downloadHistory = downloadHistory,
                                     onClearDownloadHistory = onClearDownloadHistory,
+                                    activeDownloads = activeDownloads,
+                                    onCancelDownload = onCancelDownload,
                                     isGridAccounts = isGridAccounts,
                                     onSetGridAccounts = onSetGridAccounts,
                                     themeMode = themeMode,
