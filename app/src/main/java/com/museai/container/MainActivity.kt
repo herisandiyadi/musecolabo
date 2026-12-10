@@ -20,6 +20,7 @@ import android.provider.OpenableColumns
 import android.view.Display
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -34,7 +35,14 @@ import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.ImageBitmap
+import com.museai.container.ui.AppThemeMode
+import com.museai.container.ui.LocalMuseWallpaper
+import com.museai.container.ui.WallpaperState
+import com.museai.container.ui.WallpaperStorage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +81,8 @@ import java.util.UUID
 
 private const val FILE_PROVIDER_AUTHORITY = "com.thewilderness.musecolabo.fileprovider"
 private const val MAX_ATTACHMENT_BYTES = 50L * 1024L * 1024L
+private const val UI_PREFS_NAME = "muse_ui_prefs"
+private const val KEY_DARK_THEME = "dark_theme"
 
 class MainActivity : ComponentActivity() {
     private lateinit var accountRepository: AccountRepository
@@ -81,10 +91,51 @@ class MainActivity : ComponentActivity() {
     private val webViewManager = MuseWebViewManager()
 
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    private val webMediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val request = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (request == null) return@registerForActivityResult
+
+        val requested = request.resources ?: emptyArray()
+        val grantable = buildList {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in requested &&
+                (results[Manifest.permission.RECORD_AUDIO] == true ||
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED)
+            ) {
+                add(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+            }
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in requested &&
+                (results[Manifest.permission.CAMERA] == true ||
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.CAMERA
+                    ) == PackageManager.PERMISSION_GRANTED)
+            ) {
+                add(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+            }
+        }
+        if (grantable.isNotEmpty()) {
+            runCatching { request.grant(grantable.toTypedArray()) }
+        } else {
+            runCatching { request.deny() }
+            Toast.makeText(
+                this,
+                "Izin mikrofon atau kamera dibutuhkan untuk panggilan Muse.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -105,6 +156,19 @@ class MainActivity : ComponentActivity() {
     private val videoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> uri?.let { handlePickedAttachment(it) } }
+
+    private val wallpaperPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (WallpaperStorage.saveCustomWallpaperFromUri(this, uri)) {
+            customWallpaperBitmap = WallpaperStorage.loadCustomBitmap(this)
+            wallpaperState = WallpaperStorage.loadWallpaperState(this)
+            Toast.makeText(this, "Wallpaper kustom diterapkan", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Gagal memuat gambar wallpaper", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -132,13 +196,63 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val json = BackupManager.exportBackupJson(this)
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            } ?: throw IllegalStateException("Tidak bisa menulis berkas")
+            Toast.makeText(this, "Cadangan berhasil diekspor", Toast.LENGTH_LONG).show()
+        }.onFailure { err ->
+            Toast.makeText(this, "Gagal ekspor: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val jsonText = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            } ?: throw IllegalStateException("Tidak bisa membaca berkas")
+            val result = BackupManager.importBackupJson(this, jsonText)
+            accounts = accountRepository.loadAccounts()
+        downloadHistory = DownloadHistoryRepository.load(this)
+            dailyActivity = accountRepository.loadRecentDailyActivity()
+            groups = groupRepository.loadGroups()
+            groupMessages = groupRepository.loadMessages()
+            result.isDarkTheme?.let { dark ->
+                isDarkTheme = dark
+                configureSystemBars(isHome = activeAccountId == null, isDark = dark)
+            }
+            refreshTelemetry(probeNetwork = false, checkCookies = true)
+            Toast.makeText(
+                this,
+                "Impor berhasil: ${result.accountCount} akun, ${result.groupCount} grup, ${result.messageCount} pesan",
+                Toast.LENGTH_LONG
+            ).show()
+        }.onFailure { err ->
+            Toast.makeText(this, "Gagal impor: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private var accounts by mutableStateOf<List<MuseAccount>>(emptyList())
+    private var downloadHistory by mutableStateOf<List<DownloadHistoryEntry>>(emptyList())
     private var groups by mutableStateOf<List<LocalGroup>>(emptyList())
     private var groupMessages by mutableStateOf<List<LocalGroupMessage>>(emptyList())
     private var selectedHomeTab by mutableStateOf(HomeTab.ACCOUNTS)
     private var selectedFilter by mutableStateOf(AccountFilter.ALL)
     private var activeAccountId by mutableStateOf<String?>(null)
     private var showAddSheet by mutableStateOf(false)
+    private var themeMode by mutableStateOf(AppThemeMode.DARK)
+    private var isDarkTheme by mutableStateOf(true)
+    private var isGridAccounts by mutableStateOf(true)
+    private var wallpaperState by mutableStateOf(WallpaperState())
+    private var customWallpaperBitmap by mutableStateOf<ImageBitmap?>(null)
     private var telemetry by mutableStateOf(HomeTelemetry())
     private var dailyActivity by mutableStateOf<List<DailyActivityPoint>>(emptyList())
     private var cookieAccountIds by mutableStateOf<Set<String>>(emptySet())
@@ -177,8 +291,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        themeMode = WallpaperStorage.loadThemeMode(this)
+        isGridAccounts = WallpaperStorage.loadAccountGrid(this)
+        wallpaperState = WallpaperStorage.loadWallpaperState(this)
+        customWallpaperBitmap = if (wallpaperState.mode == "custom") WallpaperStorage.loadCustomBitmap(this) else null
+        isDarkTheme = themeMode == AppThemeMode.DARK
         enableHighRefreshRate()
-        configureSystemBars(isHome = true)
+        configureSystemBars(isHome = true, isDark = isDarkTheme)
 
         accountRepository = AccountRepository(this)
         groupRepository = GroupRepository(this)
@@ -215,12 +334,21 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MuseVaultTheme {
+            val systemDark = isSystemInDarkTheme()
+            val effectiveDark = when (themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            isDarkTheme = effectiveDark
+            MuseVaultTheme(darkTheme = effectiveDark) {
+                CompositionLocalProvider(LocalMuseWallpaper provides (wallpaperState to customWallpaperBitmap)) {
                 val activeAccount = accounts.firstOrNull { it.id == activeAccountId }
 
-                LaunchedEffect(activeAccountId, selectedHomeTab) {
-                    configureSystemBars(isHome = activeAccountId == null)
+                LaunchedEffect(activeAccountId, selectedHomeTab, isDarkTheme) {
+                    configureSystemBars(isHome = activeAccountId == null, isDark = isDarkTheme)
                     if (activeAccountId == null) {
+                        downloadHistory = DownloadHistoryRepository.load(this@MainActivity)
                         val isTelemetryTab = selectedHomeTab != HomeTab.ACCOUNTS
                         refreshTelemetry(probeNetwork = telemetry.museOnline == null, checkCookies = true)
                         if (isTelemetryTab) {
@@ -302,9 +430,46 @@ class MainActivity : ComponentActivity() {
                         onDownloadTechLog = { downloadTechLog() },
                         onShareTechLog = {
                             shareText(
-                                "Log teknis estafet Muse Multi",
+                                "Log teknis estafet MuseColabo",
                                 RelayLog.fullText().ifBlank { "(log teknis masih kosong)" }
                             )
+                        },
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = { toggleAppTheme() },
+                        isGridAccounts = isGridAccounts,
+                        onSetGridAccounts = { grid ->
+                            isGridAccounts = grid
+                            WallpaperStorage.saveAccountGrid(this, grid)
+                        },
+                        themeMode = themeMode,
+                        onSetThemeMode = { mode -> setAppThemeMode(mode) },
+                        wallpaperState = wallpaperState,
+                        onSelectWallpaperPreset = { presetId ->
+                            WallpaperStorage.savePreset(this, presetId)
+                            wallpaperState = WallpaperStorage.loadWallpaperState(this)
+                        },
+                        onPickCustomWallpaper = {
+                            wallpaperPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onClearWallpaper = {
+                            WallpaperStorage.clearWallpaper(this)
+                            customWallpaperBitmap = null
+                            wallpaperState = WallpaperStorage.loadWallpaperState(this)
+                        },
+                        downloadHistory = downloadHistory,
+                        onClearDownloadHistory = {
+                            DownloadHistoryRepository.clear(this)
+                            downloadHistory = emptyList()
+                        },
+                        onExportBackup = {
+                            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                                .format(java.util.Date())
+                            exportBackupLauncher.launch("MuseColabo_backup_${stamp}.json")
+                        },
+                        onImportBackup = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
                     )
 
@@ -345,7 +510,9 @@ class MainActivity : ComponentActivity() {
                                         webViewRenderEpoch++
                                     }
                                 },
-                                onShowFileChooser = ::launchFileChooser
+                                onShowFileChooser = ::launchFileChooser,
+                                onPermissionRequest = ::handleWebPermissionRequest,
+                                onPermissionRequestCanceled = ::handleWebPermissionCanceled
                             ).also {
                                 warmAccountIds = webViewManager.warmAccountIds
                             }
@@ -368,6 +535,7 @@ class MainActivity : ComponentActivity() {
                     stageAccountId = relayStageAccountId,
                     accounts = accounts
                 )
+                }
             }
         }
 
@@ -461,23 +629,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setAppThemeMode(mode: AppThemeMode) {
+        themeMode = mode
+        WallpaperStorage.saveThemeMode(this, mode)
+    }
+
+    private fun toggleAppTheme() {
+        val nextDark = !isDarkTheme
+        isDarkTheme = nextDark
+        getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DARK_THEME, nextDark)
+            .apply()
+        configureSystemBars(isHome = activeAccountId == null, isDark = nextDark)
+    }
+
     @Suppress("DEPRECATION")
-    private fun configureSystemBars(isHome: Boolean) {
-        if (isHome) {
-            window.statusBarColor = 0xFF0E1821.toInt()
-            window.navigationBarColor = 0xFF0E1821.toInt()
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = true
-            }
-        } else {
-            val obsidian = 0xFF060A07.toInt()
-            window.statusBarColor = obsidian
-            window.navigationBarColor = obsidian
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
-            }
+    private fun configureSystemBars(isHome: Boolean, isDark: Boolean = isDarkTheme) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val barColor = when {
+            !isDark -> 0xFFF4F7FA.toInt()
+            isHome -> 0xFF0A0F15.toInt()
+            else -> 0xFF070B10.toInt()
+        }
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
         }
     }
 
@@ -494,9 +673,7 @@ class MainActivity : ComponentActivity() {
             .joinToString(", ") { it.label }
         appendGroupMessage(
             group, "Sistem",
-            "Grup dibuat • Anggota: $memberNames\n\n⚡ Estafet antar-akun: pesan yang kamu kirim " +
-                "diteruskan ke sesi muse.ai tiap akun anggota secara bergiliran, dan balasan mereka muncul di sini. " +
-                "Tetap di halaman grup ini selama estafet berjalan."
+            "Grup dibuat · Anggota: $memberNames. Aktifkan Estafet antar-akun melalui ikon pengaturan di kanan atas untuk meneruskan pesan ke sesi muse.ai tiap anggota secara bergiliran."
         )
     }
 
@@ -630,9 +807,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveTranscriptFile(group: LocalGroup) {
-        runCatching {
-            val dir = File(filesDir, "transcripts").apply { mkdirs() }
-            File(dir, "${group.id}.txt").writeText(buildTranscript(group))
+        val snapshotText = runCatching { buildTranscript(group) }.getOrNull() ?: return
+        val groupId = group.id
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(filesDir, "transcripts").apply { mkdirs() }
+                File(dir, "$groupId.txt").writeText(snapshotText)
+            }
         }
     }
 
@@ -1882,6 +2063,53 @@ class MainActivity : ComponentActivity() {
         refreshTelemetry(probeNetwork = false, checkCookies = false)
     }
 
+    private fun handleWebPermissionCanceled(request: PermissionRequest) {
+        if (pendingWebPermissionRequest == request) {
+            pendingWebPermissionRequest = null
+        }
+    }
+
+    private fun handleWebPermissionRequest(request: PermissionRequest) {
+        val host = request.origin?.host?.lowercase().orEmpty()
+        val isTrustedOrigin = host == "muse.ai" || host.endsWith(".muse.ai")
+        if (!isTrustedOrigin) {
+            runCatching { request.deny() }
+            return
+        }
+
+        val requested = request.resources ?: emptyArray()
+        val missingAndroidPermissions = mutableListOf<String>()
+        val immediateResources = mutableListOf<String>()
+
+        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in requested) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                immediateResources += PermissionRequest.RESOURCE_AUDIO_CAPTURE
+            } else {
+                missingAndroidPermissions += Manifest.permission.RECORD_AUDIO
+            }
+        }
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in requested) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                immediateResources += PermissionRequest.RESOURCE_VIDEO_CAPTURE
+            } else {
+                missingAndroidPermissions += Manifest.permission.CAMERA
+            }
+        }
+
+        if (missingAndroidPermissions.isEmpty()) {
+            if (immediateResources.isNotEmpty()) {
+                runCatching { request.grant(immediateResources.toTypedArray()) }
+            } else {
+                runCatching { request.deny() }
+            }
+            return
+        }
+
+        pendingWebPermissionRequest?.let { old -> runCatching { old.deny() } }
+        pendingWebPermissionRequest = request
+        webMediaPermissionLauncher.launch(missingAndroidPermissions.distinct().toTypedArray())
+    }
+
     private fun launchFileChooser(
         filePathCallback: ValueCallback<Array<Uri>>,
         fileChooserParams: WebChromeClient.FileChooserParams
@@ -1960,6 +2188,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(stopAutoReceiver) }
         flushActiveSessionDuration()
+        pendingWebPermissionRequest?.let { req -> runCatching { req.deny() } }
+        pendingWebPermissionRequest = null
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null
         webViewManager.destroyAll()

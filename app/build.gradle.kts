@@ -21,8 +21,8 @@ android {
         applicationId = "com.thewilderness.musecolabo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "1.8.3"
+        versionCode = 32
+        versionName = "1.8.5"
     }
 
     signingConfigs {

@@ -2,14 +2,24 @@ package com.museai.container
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -33,6 +43,8 @@ class MuseWebViewManager {
     private val usageCallbacks = mutableMapOf<String, (MuseUsageQuota, Boolean) -> Unit>()
     private val syncFailedCallbacks = mutableMapOf<String, () -> Unit>()
     private val rendererGoneCallbacks = mutableMapOf<String, () -> Unit>()
+    private val permissionCallbacks = mutableMapOf<String, (PermissionRequest) -> Unit>()
+    private val permissionCanceledCallbacks = mutableMapOf<String, (PermissionRequest) -> Unit>()
     private val identityCallbacks = mutableMapOf<String, (String) -> Unit>()
     private val sessionStatusCallbacks = mutableMapOf<String, (String?, String?, Boolean) -> Unit>()
     private val incomingMessageCallbacks = mutableMapOf<String, (String) -> Unit>()
@@ -102,12 +114,20 @@ class MuseWebViewManager {
         onShowFileChooser: (
             filePathCallback: ValueCallback<Array<Uri>>,
             fileChooserParams: WebChromeClient.FileChooserParams
-        ) -> Boolean
+        ) -> Boolean,
+        onPermissionRequest: ((PermissionRequest) -> Unit)? = null,
+        onPermissionRequestCanceled: ((PermissionRequest) -> Unit)? = null
     ): WebView {
         progressCallbacks[account.id] = onProgressChanged
         usageCallbacks[account.id] = onUsageCaptured
         syncFailedCallbacks[account.id] = onUsageSyncFailed
         rendererGoneCallbacks[account.id] = onRendererGone
+        if (onPermissionRequest != null) {
+            permissionCallbacks[account.id] = onPermissionRequest
+        }
+        if (onPermissionRequestCanceled != null) {
+            permissionCanceledCallbacks[account.id] = onPermissionRequestCanceled
+        }
         pauseOtherWebViews(exceptId = account.id)
 
         cachedWebViews[account.id]?.let { existing ->
@@ -173,6 +193,7 @@ class MuseWebViewManager {
             }
 
             addJavascriptInterface(MuseUsageBridge(account.id), "MuseContainerBridge")
+            addJavascriptInterface(MuseDownloadBridge(context.applicationContext), "MuseDownloadBridge")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -194,6 +215,32 @@ class MuseWebViewManager {
                     super.onPageFinished(view, url)
                     if (view != null && url?.contains("muse.ai", ignoreCase = true) == true) {
                         view.evaluateJavascript(USAGE_OBSERVER_JS, null)
+                    }
+                }
+
+                private var lastAuthAttemptKey: String? = null
+
+                override fun onReceivedHttpAuthRequest(
+                    view: WebView?,
+                    handler: HttpAuthHandler?,
+                    host: String?,
+                    realm: String?
+                ) {
+                    if (handler == null) return
+                    val proxy = ProxyRepository(context).loadProxy()
+                    val cleanHost = host?.trim().orEmpty()
+                    val matchesProxy = proxy != null &&
+                        proxy.user.isNotEmpty() &&
+                        (cleanHost.equals(proxy.host, ignoreCase = true) ||
+                            cleanHost.equals("${proxy.host}:${proxy.port}", ignoreCase = true))
+                    val attemptKey = "$cleanHost|${realm.orEmpty()}"
+
+                    if (matchesProxy && proxy != null && lastAuthAttemptKey != attemptKey) {
+                        lastAuthAttemptKey = attemptKey
+                        handler.proceed(proxy.user, proxy.pass)
+                    } else {
+                        lastAuthAttemptKey = null
+                        handler.cancel()
                     }
                 }
 
@@ -222,11 +269,27 @@ class MuseWebViewManager {
                     }
                     return onShowFileChooser(filePathCallback, fileChooserParams)
                 }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val handler = permissionCallbacks[account.id]
+                    if (handler != null) {
+                        handler(request)
+                    } else {
+                        request.deny()
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                    if (request == null) return
+                    permissionCanceledCallbacks[account.id]?.invoke(request)
+                }
             }
 
             setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
                 enqueueDownload(
                     context = context,
+                    webView = this,
                     profileId = account.id,
                     url = url,
                     userAgent = userAgent,
@@ -255,6 +318,7 @@ class MuseWebViewManager {
 
     private fun enqueueDownload(
         context: Context,
+        webView: WebView,
         profileId: String,
         url: String,
         userAgent: String,
@@ -263,6 +327,62 @@ class MuseWebViewManager {
     ) {
         val uri = Uri.parse(url)
         val scheme = uri.scheme?.lowercase()
+        val guessedName = normalizeDownloadFileName(
+            rawName = URLUtil.guessFileName(url, contentDisposition, mimeType),
+            mimeType = mimeType
+        )
+
+        if (scheme == "blob") {
+            val jsUrl = JSONObject.quote(url)
+            val jsName = JSONObject.quote(guessedName)
+            val jsMime = JSONObject.quote(mimeType)
+            val script = """
+                (function() {
+                    try {
+                        fetch($jsUrl)
+                            .then(function(resp) { return resp.blob(); })
+                            .then(function(blob) {
+                                var reader = new FileReader();
+                                reader.onloadend = function() {
+                                    if (window.MuseDownloadBridge && reader.result) {
+                                        window.MuseDownloadBridge.saveBase64File(
+                                            reader.result,
+                                            $jsName,
+                                            blob.type || $jsMime
+                                        );
+                                    }
+                                };
+                                reader.readAsDataURL(blob);
+                            })
+                            .catch(function(err) {
+                                if (window.MuseDownloadBridge) {
+                                    window.MuseDownloadBridge.onDownloadError(String(err || 'blob fetch gagal'));
+                                }
+                            });
+                    } catch (e) {
+                        if (window.MuseDownloadBridge) {
+                            window.MuseDownloadBridge.onDownloadError(String(e || 'blob gagal'));
+                        }
+                    }
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(script, null)
+            Toast.makeText(context, "Menyiapkan unduhan $guessedName", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (scheme == "data") {
+            Thread {
+                saveDataUrlToDownloads(
+                    context = context.applicationContext,
+                    dataUrl = url,
+                    suggestedName = guessedName,
+                    fallbackMime = mimeType
+                )
+            }.start()
+            return
+        }
+
         if (scheme != "https" && scheme != "http") {
             Toast.makeText(
                 context,
@@ -273,7 +393,6 @@ class MuseWebViewManager {
         }
 
         runCatching {
-            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
             val cookie = if (isMultiProfileSupported) {
                 runCatching { ProfileStore.getInstance().getProfile(profileId) }
                     .getOrNull()
@@ -282,35 +401,212 @@ class MuseWebViewManager {
             } else {
                 CookieManager.getInstance().getCookie(url)
             }
+            val referer = webView.url
 
             val request = DownloadManager.Request(uri).apply {
-                setMimeType(mimeType)
+                if (mimeType.isNotBlank()) {
+                    setMimeType(mimeType)
+                }
                 if (!cookie.isNullOrBlank()) {
                     addRequestHeader("Cookie", cookie)
                 }
                 if (userAgent.isNotBlank()) {
                     addRequestHeader("User-Agent", userAgent)
                 }
-                setTitle(fileName)
+                if (!referer.isNullOrBlank()) {
+                    addRequestHeader("Referer", referer)
+                }
+                setTitle(guessedName)
                 setDescription("Mengunduh dari Muse AI")
                 setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
                 )
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                @Suppress("DEPRECATION")
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    allowScanningByMediaScanner()
+                }
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, guessedName)
             }
 
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             manager.enqueue(request)
-            Toast.makeText(context, "Mengunduh $fileName", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Toast.makeText(context, "Gagal memulai unduhan", Toast.LENGTH_SHORT).show()
+            DownloadHistoryRepository.record(
+                context = context,
+                fileName = guessedName,
+                source = "WebView",
+                status = "Diproses",
+                detail = "Dikirim ke DownloadManager",
+                mimeType = mimeType
+            )
+            Toast.makeText(context, "Mengunduh $guessedName ke Download", Toast.LENGTH_SHORT).show()
+        }.onFailure { err ->
+            DownloadHistoryRepository.record(
+                context = context,
+                fileName = guessedName,
+                source = "WebView",
+                status = "Gagal",
+                detail = err.message ?: "Izin atau URL ditolak",
+                mimeType = mimeType
+            )
+            Toast.makeText(
+                context,
+                "Gagal memulai unduhan: ${err.message ?: "izin atau URL ditolak"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun normalizeDownloadFileName(rawName: String, mimeType: String): String {
+        val cleaned = rawName
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .ifBlank { "muse_download" }
+        val cleanMime = mimeType.substringBefore(';').trim().lowercase()
+        val extFromMime = MimeTypeMap.getSingleton().getExtensionFromMimeType(cleanMime)
+        if (extFromMime.isNullOrBlank()) return cleaned
+        val currentExt = cleaned.substringAfterLast('.', "").lowercase()
+        return when {
+            currentExt.isEmpty() || currentExt == cleaned.lowercase() -> "$cleaned.$extFromMime"
+            currentExt == "bin" -> cleaned.substringBeforeLast('.') + ".$extFromMime"
+            else -> cleaned
+        }
+    }
+
+    private fun saveDataUrlToDownloads(
+        context: Context,
+        dataUrl: String,
+        suggestedName: String,
+        fallbackMime: String
+    ) {
+        val main = Handler(Looper.getMainLooper())
+        try {
+            val commaIndex = dataUrl.indexOf(',')
+            if (commaIndex <= 0) {
+                throw IllegalArgumentException("Format data URL tidak valid")
+            }
+            val header = dataUrl.substring(5, commaIndex)
+            val payload = dataUrl.substring(commaIndex + 1)
+            val detectedMime = header.substringBefore(';').takeIf { it.contains('/') }
+                ?: fallbackMime.ifBlank { "application/octet-stream" }
+            val isBase64 = header.contains(";base64", ignoreCase = true)
+            val bytes = if (isBase64) {
+                Base64.decode(payload, Base64.DEFAULT)
+            } else {
+                Uri.decode(payload).toByteArray(Charsets.UTF_8)
+            }
+            val finalName = normalizeDownloadFileName(suggestedName, detectedMime)
+            saveBytesToDownloads(context, bytes, finalName, detectedMime)
+        } catch (e: Exception) {
+            main.post {
+                Toast.makeText(context, "Gagal menyimpan unduhan: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun saveBytesToDownloads(
+        context: Context,
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String
+    ) {
+        val main = Handler(Looper.getMainLooper())
+        val safeMime = mimeType.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, safeMime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("MediaStore gagal membuat berkas")
+                resolver.openOutputStream(itemUri)?.use { out ->
+                    out.write(bytes)
+                } ?: throw IllegalStateException("Tidak bisa menulis berkas")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(itemUri, values, null, null)
+            } else {
+                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!downloads.exists()) downloads.mkdirs()
+                var target = java.io.File(downloads, fileName)
+                var idx = 1
+                while (target.exists()) {
+                    val stem = fileName.substringBeforeLast('.', fileName)
+                    val ext = fileName.substringAfterLast('.', "")
+                    target = java.io.File(
+                        downloads,
+                        if (ext.isEmpty() || ext == fileName) "$stem ($idx)" else "$stem ($idx).$ext"
+                    )
+                    idx++
+                }
+                java.io.FileOutputStream(target).use { out ->
+                    out.write(bytes)
+                }
+                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(safeMime), null)
+            }
+            DownloadHistoryRepository.record(
+                context = context,
+                fileName = fileName,
+                source = "WebView (media)",
+                status = "Berhasil",
+                detail = "Tersimpan di folder Download",
+                mimeType = safeMime
+            )
+            main.post {
+                Toast.makeText(context, "Tersimpan di Download: $fileName", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            DownloadHistoryRepository.record(
+                context = context,
+                fileName = fileName,
+                source = "WebView (media)",
+                status = "Gagal",
+                detail = e.message ?: "Gagal menyimpan berkas",
+                mimeType = safeMime
+            )
+            main.post {
+                Toast.makeText(context, "Gagal menyimpan ke Download: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    inner class MuseDownloadBridge(private val appContext: Context) {
+        @JavascriptInterface
+        fun saveBase64File(dataUrl: String, fileName: String, mimeType: String) {
+            Thread {
+                saveDataUrlToDownloads(
+                    context = appContext,
+                    dataUrl = dataUrl,
+                    suggestedName = fileName,
+                    fallbackMime = mimeType
+                )
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun onDownloadError(message: String) {
+            DownloadHistoryRepository.record(
+                context = appContext,
+                fileName = "media_blob",
+                source = "WebView (blob)",
+                status = "Gagal",
+                detail = message
+            )
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(appContext, "Gagal mengunduh media: $message", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     fun pauseOtherWebViews(exceptId: String? = null) {
         cachedWebViews.forEach { (id, webView) ->
             if (id != exceptId) {
-                runCatching { webView.onPause() }
+                runCatching {
+                    webView.keepScreenOn = false
+                    webView.onPause()
+                }
             }
         }
     }
@@ -327,6 +623,7 @@ class MuseWebViewManager {
     }
 
     private fun nudgeWebViewPaint(webView: WebView) {
+        webView.keepScreenOn = true
         webView.resumeTimers()
         webView.onResume()
         webView.post {
@@ -362,7 +659,15 @@ class MuseWebViewManager {
         usageCallbacks.remove(profileId)
         syncFailedCallbacks.remove(profileId)
         rendererGoneCallbacks.remove(profileId)
+        permissionCallbacks.remove(profileId)
+        permissionCanceledCallbacks.remove(profileId)
+        identityCallbacks.remove(profileId)
+        sessionStatusCallbacks.remove(profileId)
+        incomingMessageCallbacks.remove(profileId)
+        approvalsCallbacks.remove(profileId)
+        scheduledTasksCallbacks.remove(profileId)
         val webView = cachedWebViews.remove(profileId) ?: return
+        webView.keepScreenOn = false
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.loadUrl("about:blank")

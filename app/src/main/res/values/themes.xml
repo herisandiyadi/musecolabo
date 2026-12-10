@@ -7,6 +7,6 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <color name="canvas_bg">#0E1821</color>
-    <color name="teal_header">#0E1821</color>
+    <color name="canvas_bg">#0A0F15</color>
+    <color name="teal_header">#0A0F15</color>
 </resources>

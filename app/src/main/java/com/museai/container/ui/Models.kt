@@ -25,16 +25,20 @@ enum class HomeTab(val label: String) {
 enum class AccentPreset(
     val id: String,
     val label: String,
-    val color: Color
+    val darkColor: Color,
+    val lightColor: Color
 ) {
     // 6 opsi warna sebagai tag per-akun (mirip Finder labels), bukan palette brand.
-    // Brand palette (R-29) tetap: Teal + Amber + Coral di Theme.kt, aksen Teal.
-    TEAL("mint", "Teal", Color(0xFF2DD4BF)),
-    YELLOW("amber", "Amber", Color(0xFFD4A24A)),
-    PINK("coral", "Coral", Color(0xFFD66A7D)),
-    LAVENDER("lavender", "Slate", Color(0xFF8299BA)),
-    ORANGE("emerald", "Sand", Color(0xFFC3925B)),
-    CYAN("cyan", "Ocean", Color(0xFF3B8FA8));
+    // Otomatis menyesuaikan kecerahan agar tetap kontras di tema gelap maupun terang.
+    TEAL("mint", "Teal", Color(0xFF2DD4BF), Color(0xFF0D9488)),
+    YELLOW("amber", "Amber", Color(0xFFD4A24A), Color(0xFFC27803)),
+    PINK("coral", "Coral", Color(0xFFD66A7D), Color(0xFFCF3C58)),
+    LAVENDER("lavender", "Slate", Color(0xFF8299BA), Color(0xFF4C6485)),
+    ORANGE("emerald", "Sand", Color(0xFFC3925B), Color(0xFFA86B32)),
+    CYAN("cyan", "Ocean", Color(0xFF3B8FA8), Color(0xFF1F748F));
+
+    val color: Color
+        get() = if (MuseColors.isDark) darkColor else lightColor
 
     companion object {
         fun fromId(id: String): AccentPreset =
@@ -125,14 +129,9 @@ data class LocalGroup(
     val createdAtEpochMs: Long = 0L,
     val relayEnabled: Boolean = false,
     val relayRounds: Int = 1,
-    /** Mode Tanya Jawab (v1.8.0): tiap anggota menjawab pertanyaan pemilik
-     *  grup secara langsung, satu putaran, tanpa menanggapi jawaban lain. */
     val qaMode: Boolean = false,
-    /** Mode Otomatis: batas giliran anggota per sesi otomatis. */
     val autoMaxTurns: Int = 50,
-    /** Mode Otomatis: jeda (detik) antar lari estafet. */
     val autoDelaySec: Int = 15,
-    /** Grup disematkan di atas daftar. */
     val pinned: Boolean = false
 )
 
@@ -143,19 +142,15 @@ data class LocalGroupMessage(
     val senderLabel: String,
     val text: String,
     val epochMs: Long = 0L,
-    /** "user" untuk pemilik, "system" untuk pesan sistem, selain itu id akun pengirim. */
     val senderId: String = "user",
-    /** Lampiran pesan (URI konten file salinan di penyimpanan aplikasi). */
     val attachmentUri: String? = null,
     val attachmentName: String? = null,
     val attachmentMime: String? = null,
     val attachmentSize: Long = 0L,
-    /** Balasan mengutip pesan lain: label + isi pesan yang dikutip. */
     val replyToLabel: String? = null,
     val replyToText: String? = null
 )
 
-/** Lampiran yang dipilih pengguna sebelum dikirim (belum tersimpan). */
 data class GroupAttachment(
     val uri: Uri,
     val name: String,
