@@ -452,14 +452,14 @@ class MainActivity : ComponentActivity() {
                         isGridAccounts = isGridAccounts,
                         onSetGridAccounts = { grid ->
                             isGridAccounts = grid
-                            WallpaperStorage.saveAccountGrid(this, grid)
+                            WallpaperStorage.saveAccountGrid(this@MainActivity, grid)
                         },
                         themeMode = themeMode,
                         onSetThemeMode = { mode -> setAppThemeMode(mode) },
                         wallpaperState = wallpaperState,
                         onSelectWallpaperPreset = { presetId ->
-                            WallpaperStorage.savePreset(this, presetId)
-                            wallpaperState = WallpaperStorage.loadWallpaperState(this)
+                            WallpaperStorage.savePreset(this@MainActivity, presetId)
+                            wallpaperState = WallpaperStorage.loadWallpaperState(this@MainActivity)
                         },
                         onPickCustomWallpaper = {
                             wallpaperPickerLauncher.launch(
@@ -467,13 +467,13 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         onClearWallpaper = {
-                            WallpaperStorage.clearWallpaper(this)
+                            WallpaperStorage.clearWallpaper(this@MainActivity)
                             customWallpaperBitmap = null
-                            wallpaperState = WallpaperStorage.loadWallpaperState(this)
+                            wallpaperState = WallpaperStorage.loadWallpaperState(this@MainActivity)
                         },
                         downloadHistory = downloadHistory,
                         onClearDownloadHistory = {
-                            DownloadHistoryRepository.clear(this)
+                            DownloadHistoryRepository.clear(this@MainActivity)
                             downloadHistory = emptyList()
                         },
                         activeDownloads = activeDownloads,
