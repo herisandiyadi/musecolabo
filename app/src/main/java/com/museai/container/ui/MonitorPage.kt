@@ -739,12 +739,26 @@ private fun TelemetryKpiGrid(
         telemetry.museOnline == true -> {
             val ms = telemetry.museLatencyMs ?: 0L
             val color = when {
+                telemetry.proxyFallbackDirect -> MuseColors.Yellow
                 ms > 1000L -> MuseColors.Yellow
                 else -> MuseColors.Teal
             }
+            val ipBrief = telemetry.publicIp?.let { ip ->
+                val cc = telemetry.publicCountryCode?.let { " ($it)" }.orEmpty()
+                "IP $ip$cc"
+            }
+            val routeBrief = when {
+                telemetry.isUsingProxy -> "Proxy"
+                telemetry.proxyFallbackDirect -> "Direct"
+                else -> null
+            }
+            val httpBrief = telemetry.museHttpStatus?.let { "HTTP $it" }
+            val sub = listOfNotNull(ipBrief, routeBrief, httpBrief)
+                .joinToString(" · ")
+                .ifEmpty { "Ketuk untuk uji ulang" }
             Quadruple(
-                "$ms ms",
-                "HTTP ${telemetry.museHttpStatus ?: 200} · ketuk untuk uji ulang",
+                if (ms > 0L) "$ms ms" else "Online",
+                sub,
                 color,
                 (1f - (ms / 1600f)).coerceIn(0.2f, 1f)
             )

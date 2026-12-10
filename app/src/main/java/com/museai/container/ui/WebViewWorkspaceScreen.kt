@@ -89,6 +89,7 @@ fun WebViewWorkspaceScreen(
     onSwitchAccount: (MuseAccount) -> Unit,
     onSyncUsage: (WebView) -> Unit,
     onWebAction: (String) -> Unit,
+    telemetry: HomeTelemetry? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -222,6 +223,7 @@ fun WebViewWorkspaceScreen(
                         ExpandedQuickBar(
                             activeAccount = activeAccount,
                             allAccounts = allAccounts,
+                            telemetry = telemetry,
                             maxBarWidth = maxBarWidth,
                             isCompactViewport = isCompactViewport,
                             switcherMenuExpanded = switcherMenuExpanded,
@@ -336,6 +338,7 @@ private fun CollapsedProfilePill(
 private fun ExpandedQuickBar(
     activeAccount: MuseAccount,
     allAccounts: List<MuseAccount>,
+    telemetry: HomeTelemetry?,
     maxBarWidth: Dp,
     isCompactViewport: Boolean,
     switcherMenuExpanded: Boolean,
@@ -423,11 +426,17 @@ private fun ExpandedQuickBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    val workspaceSub = telemetry?.publicIp?.let { ip ->
+                        val flag = countryCodeToFlagEmoji(telemetry.publicCountryCode)
+                        val cc = telemetry.publicCountryCode?.let { " ($it)" }.orEmpty()
+                        "muse.ai · $flag $ip$cc"
+                    } ?: "muse.ai"
                     Text(
-                        text = "muse.ai",
+                        text = workspaceSub,
                         style = MaterialTheme.typography.labelSmall,
                         color = MuseColors.WorkspaceTextMuted,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 

@@ -38,7 +38,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Collections
@@ -544,27 +543,38 @@ object MuseDownloadController {
         )
 
         val job = scope.launch {
-            var conn: HttpURLConnection? = null
+            var response: ProxyRepository.HttpStreamResponse? = null
             var sink: DownloadSink? = null
             var handedOffToFallback = false
             var currentFileName = initialName
             var currentMime = initialMime
             try {
-                val (openedConn, finalUrl) = openHttpConnectionWithRedirects(
+                val initialHost = runCatching { URL(url).host }.getOrNull()
+                val openedResp = ProxyRepository.executeGet(
                     context = appContext,
                     initialUrl = url,
-                    profileId = profileId,
-                    isMultiProfileSupported = isMultiProfileSupported,
-                    userAgent = userAgent,
-                    referer = referer,
-                    taskId = taskId
-                )
-                conn = openedConn
+                    useProxy = true,
+                    connectTimeoutMs = 20_000,
+                    readTimeoutMs = 30_000,
+                    maxRedirects = MAX_REDIRECT_HOPS
+                ) { hopUrl, _ ->
+                    if (isCanceled(taskId)) throw CancellationException()
+                    val urlStr = hopUrl.toString()
+                    val cookie = getCookiesForUrl(profileId, isMultiProfileSupported, urlStr)
+                    buildMap {
+                        put("Accept", "*/*")
+                        if (!cookie.isNullOrBlank()) put("Cookie", cookie)
+                        if (!userAgent.isNullOrBlank()) put("User-Agent", userAgent)
+                        val sameHost = initialHost != null && hopUrl.host.equals(initialHost, ignoreCase = true)
+                        if (sameHost && !referer.isNullOrBlank()) put("Referer", referer)
+                    }
+                }
+                response = openedResp
 
-                val code = openedConn.responseCode
+                val code = openedResp.statusCode
                 if (code !in 200..299) {
-                    openedConn.disconnect()
-                    conn = null
+                    openedResp.close()
+                    response = null
                     if (onSameOriginFallback != null && onSameOriginFallback(taskId)) {
                         handedOffToFallback = true
                         return@launch
@@ -572,14 +582,14 @@ object MuseDownloadController {
                     throw IOException("Server merespons HTTP $code")
                 }
 
-                val respDisposition = openedConn.getHeaderField("Content-Disposition") ?: contentDisposition
-                val respMimeRaw = openedConn.contentType ?: mimeType
-                val respLength = openedConn.contentLengthLong
+                val respDisposition = openedResp.header("content-disposition") ?: contentDisposition
+                val respMimeRaw = openedResp.contentType ?: mimeType
+                val respLength = openedResp.contentLength
                 val preferredSuggested = suggestedName?.takeIf { it.isNotBlank() }
                     ?: initialName.takeIf { it != "muse_download" && !it.endsWith(".bin", ignoreCase = true) }
 
                 currentFileName = resolveDownloadFileName(
-                    url = finalUrl,
+                    url = openedResp.finalUrl,
                     contentDisposition = respDisposition,
                     mimeType = respMimeRaw,
                     suggestedName = preferredSuggested
@@ -603,7 +613,7 @@ object MuseDownloadController {
 
                 val buffer = ByteArray(32 * 1024)
                 var downloaded = 0L
-                openedConn.inputStream.use { input ->
+                openedResp.body.use { input ->
                     while (true) {
                         if (isCanceled(taskId)) throw CancellationException()
                         val read = input.read(buffer)
@@ -659,7 +669,7 @@ object MuseDownloadController {
                     )
                 }
             } finally {
-                runCatching { conn?.disconnect() }
+                runCatching { response?.close() }
                 activeJobs.remove(taskId)
             }
         }
@@ -939,20 +949,22 @@ object MuseDownloadController {
         destFile: File
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            var conn: HttpURLConnection? = null
-            try {
-                val (opened, _) = openHttpConnectionWithRedirects(
-                    context = context.applicationContext,
-                    initialUrl = urlString,
-                    profileId = profileId,
-                    isMultiProfileSupported = isMultiProfileSupported,
-                    userAgent = null,
-                    referer = null,
-                    taskId = null
-                )
-                conn = opened
-                if (opened.responseCode !in 200..299) return@runCatching false
-                opened.inputStream.use { input ->
+            ProxyRepository.executeGet(
+                context = context.applicationContext,
+                initialUrl = urlString,
+                useProxy = true,
+                connectTimeoutMs = 20_000,
+                readTimeoutMs = 30_000,
+                maxRedirects = MAX_REDIRECT_HOPS
+            ) { hopUrl, _ ->
+                val cookie = getCookiesForUrl(profileId, isMultiProfileSupported, hopUrl.toString())
+                buildMap {
+                    put("Accept", "*/*")
+                    if (!cookie.isNullOrBlank()) put("Cookie", cookie)
+                }
+            }.use { resp ->
+                if (resp.statusCode !in 200..299) return@runCatching false
+                resp.body.use { input ->
                     FileOutputStream(destFile).use { output ->
                         val buf = ByteArray(32 * 1024)
                         while (true) {
@@ -963,65 +975,8 @@ object MuseDownloadController {
                     }
                 }
                 destFile.exists() && destFile.length() > 0L
-            } finally {
-                runCatching { conn?.disconnect() }
             }
         }.getOrDefault(false)
-    }
-
-    private fun openHttpConnectionWithRedirects(
-        context: Context,
-        initialUrl: String,
-        profileId: String?,
-        isMultiProfileSupported: Boolean,
-        userAgent: String?,
-        referer: String?,
-        taskId: String?
-    ): Pair<HttpURLConnection, String> {
-        var currentUrl = URL(initialUrl)
-        var currentReferer = referer
-        for (hop in 0..MAX_REDIRECT_HOPS) {
-            if (taskId != null && isCanceled(taskId)) throw CancellationException()
-            val urlStr = currentUrl.toString()
-            val cookie = getCookiesForUrl(profileId, isMultiProfileSupported, urlStr)
-            val conn = ProxyRepository.openHttpConnection(context, currentUrl).apply {
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                setRequestProperty("Accept", "*/*")
-                if (!cookie.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookie)
-                }
-                if (!userAgent.isNullOrBlank()) {
-                    setRequestProperty("User-Agent", userAgent)
-                }
-                if (!currentReferer.isNullOrBlank()) {
-                    setRequestProperty("Referer", currentReferer)
-                }
-            }
-            conn.connect()
-            val code = conn.responseCode
-            if (code in REDIRECT_CODES) {
-                val location = conn.getHeaderField("Location")?.trim()
-                conn.disconnect()
-                if (location.isNullOrBlank()) {
-                    throw IOException("Redirect tanpa lokasi (HTTP $code)")
-                }
-                val nextUrl = URL(currentUrl, location)
-                val nextScheme = nextUrl.protocol.lowercase()
-                if (nextScheme != "https" && nextScheme != "http") {
-                    throw IOException("Skema redirect tidak didukung: $nextScheme")
-                }
-                if (!nextUrl.host.equals(currentUrl.host, ignoreCase = true)) {
-                    currentReferer = null
-                }
-                currentUrl = nextUrl
-                continue
-            }
-            return conn to urlStr
-        }
-        throw IOException("Terlalu banyak pengalihan (redirect)")
     }
 
     private fun getCookiesForUrl(

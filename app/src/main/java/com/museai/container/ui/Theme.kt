@@ -393,6 +393,7 @@ fun MusePageHeader(
     val statusDotColor = when {
         telemetry == null -> null
         telemetry.isProbing -> MuseColors.Yellow
+        telemetry.museOnline == true && telemetry.proxyFallbackDirect -> MuseColors.Yellow
         telemetry.museOnline == true -> MuseColors.Teal
         telemetry.museOnline == false -> MuseColors.DangerRed
         else -> MuseColors.TextMuted
@@ -400,7 +401,8 @@ fun MusePageHeader(
 
     val statusLabel = when {
         telemetry == null -> null
-        telemetry.isProbing -> "Menyinkronkan"
+        telemetry.isProbing -> "Menyinkronkan…"
+        telemetry.museOnline == true && telemetry.proxyFallbackDirect -> "Online · Direct (Proxy gagal)"
         telemetry.museOnline == true -> telemetry.museLatencyMs?.let { "Online · ${it} ms" } ?: "Online"
         telemetry.museOnline == false -> "Offline"
         else -> null
@@ -413,7 +415,7 @@ fun MusePageHeader(
     ) {
         Column(
             modifier = Modifier.padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -454,6 +456,70 @@ fun MusePageHeader(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MuseColors.TextSecondary,
                                 maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (telemetry != null && (telemetry.publicIp != null || telemetry.isProbing)) {
+                Surface(
+                    shape = MuseShapes.pill,
+                    color = if (telemetry.isUsingProxy) MuseColors.TealBg else MuseColors.SurfaceWhite,
+                    border = BorderStroke(
+                        1.dp,
+                        if (telemetry.isUsingProxy) MuseColors.TealSoft else MuseColors.BorderSubtle
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        val ip = telemetry.publicIp
+                        if (ip != null) {
+                            val flag = countryCodeToFlagEmoji(telemetry.publicCountryCode)
+                            val countryText = formatCountryDisplay(
+                                telemetry.publicCountry,
+                                telemetry.publicCountryCode
+                            )
+                            Text(
+                                text = flag,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                text = "IP $ip",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MuseColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (countryText != null) {
+                                Text(
+                                    text = "· $countryText",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MuseColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (telemetry.isUsingProxy) {
+                                Text(
+                                    text = "· Proxy",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MuseColors.TealInk,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "🌐 Memuat IP publik & negara…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MuseColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

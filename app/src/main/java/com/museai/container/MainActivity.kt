@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
     private var warmAccountIds by mutableStateOf<Set<String>>(emptySet())
     private var webViewRenderEpoch by mutableIntStateOf(0)
     private var sessionStartElapsedMs: Long = 0L
+    private var networkProbeJob: Job? = null
 
     // --- Estafet grup (akun saling membalas lewat sesi muse.ai masing-masing) ---
     private var relayJob: Job? = null
@@ -362,7 +363,10 @@ class MainActivity : ComponentActivity() {
                     if (activeAccountId == null) {
                         downloadHistory = DownloadHistoryRepository.load(this@MainActivity)
                         val isTelemetryTab = selectedHomeTab != HomeTab.ACCOUNTS
-                        refreshTelemetry(probeNetwork = telemetry.museOnline == null, checkCookies = true)
+                        refreshTelemetry(
+                            probeNetwork = telemetry.museOnline != true || telemetry.publicIp == null,
+                            checkCookies = true
+                        )
                         if (isTelemetryTab) {
                             while (activeAccountId == null && selectedHomeTab != HomeTab.ACCOUNTS) {
                                 delay(5000L)
@@ -541,7 +545,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onWebAction = { testId ->
                             webViewManager.triggerWebAction(activeAccount.id, testId)
-                        }
+                        },
+                        telemetry = telemetry
                     )
                 }
 
@@ -590,7 +595,10 @@ class MainActivity : ComponentActivity() {
             }
             webViewManager.resumeActiveWebView(currentId)
         } else {
-            refreshTelemetry(probeNetwork = false, checkCookies = true)
+            refreshTelemetry(
+                probeNetwork = telemetry.museOnline != true || telemetry.publicIp == null,
+                checkCookies = true
+            )
         }
     }
 
@@ -624,7 +632,7 @@ class MainActivity : ComponentActivity() {
                 dailyActivity = accountRepository.loadRecentDailyActivity()
             }
 
-            val snapshot = withContext(Dispatchers.IO) {
+            val localMetrics = withContext(Dispatchers.IO) {
                 telemetryCollector.collectLocalSnapshot(
                     multiProfileSupported = webViewManager.isMultiProfileSupported,
                     warmWebViewCount = webViewManager.warmCount,
@@ -632,10 +640,39 @@ class MainActivity : ComponentActivity() {
                     previous = telemetry
                 )
             }
-            telemetry = if (probeNetwork) snapshot.copy(isProbing = true) else snapshot
+            telemetry = telemetry.copy(
+                appHeapUsedMb = localMetrics.appHeapUsedMb,
+                appHeapMaxMb = localMetrics.appHeapMaxMb,
+                deviceRamUsedGb = localMetrics.deviceRamUsedGb,
+                deviceRamTotalGb = localMetrics.deviceRamTotalGb,
+                deviceRamPercent = localMetrics.deviceRamPercent,
+                profileStorageBytes = localMetrics.profileStorageBytes,
+                deviceFreeGb = localMetrics.deviceFreeGb,
+                webViewVersion = localMetrics.webViewVersion,
+                multiProfileSupported = localMetrics.multiProfileSupported,
+                warmWebViewCount = localMetrics.warmWebViewCount,
+                cookieProfileCount = localMetrics.cookieProfileCount,
+                lastUpdatedText = localMetrics.lastUpdatedText
+            )
 
             if (probeNetwork) {
-                telemetry = telemetryCollector.probeMuseEndpoint(telemetry)
+                networkProbeJob?.cancel()
+                telemetry = telemetry.copy(isProbing = true)
+                networkProbeJob = lifecycleScope.launch {
+                    val net = telemetryCollector.probeNetworkStatus()
+                    telemetry = telemetry.copy(
+                        museOnline = net.online,
+                        museLatencyMs = net.latencyMs,
+                        museHttpStatus = net.httpStatus,
+                        publicIp = net.publicIp,
+                        publicCountry = net.publicCountry,
+                        publicCountryCode = net.publicCountryCode,
+                        isUsingProxy = net.isUsingProxy,
+                        proxyFallbackDirect = net.proxyFallbackDirect,
+                        isProbing = false,
+                        lastUpdatedText = net.updatedAtText
+                    )
+                }
             }
         }
     }

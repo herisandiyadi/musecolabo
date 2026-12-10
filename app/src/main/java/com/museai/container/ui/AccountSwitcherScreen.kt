@@ -241,6 +241,8 @@ fun AccountSwitcherScreen(
                                     onShareGroupTranscript = onShareGroupTranscript,
                                     onDownloadTechLog = onDownloadTechLog,
                                     onShareTechLog = onShareTechLog,
+                                    telemetry = telemetry,
+                                    onRefreshTelemetry = onRefreshTelemetry,
                                     onSinglePaneChatActiveChanged = { isSinglePaneChatActive = it }
                                 )
 
@@ -755,15 +757,19 @@ private fun AccountsPage(
             onSave = { input ->
                 val parsed = ProxyRepository.ProxyConfig.parse(input)
                 proxyRepo.saveProxyString(input)
-                ProxyRepository.applySystemProxy(parsed)
                 proxyActive = parsed != null
                 showProxyDialog = false
+                ProxyRepository.applySystemProxy(parsed) {
+                    onRefreshTelemetry()
+                }
             },
             onClear = {
                 proxyRepo.saveProxy(null)
-                ProxyRepository.applySystemProxy(null)
                 proxyActive = false
                 showProxyDialog = false
+                ProxyRepository.applySystemProxy(null) {
+                    onRefreshTelemetry()
+                }
             }
         )
     }

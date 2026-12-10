@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
@@ -138,6 +139,8 @@ fun GroupsPage(
     onShareGroupTranscript: (LocalGroup) -> Unit,
     onDownloadTechLog: () -> Unit,
     onShareTechLog: () -> Unit,
+    telemetry: HomeTelemetry? = null,
+    onRefreshTelemetry: (() -> Unit)? = null,
     onSinglePaneChatActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -184,6 +187,8 @@ fun GroupsPage(
                 onCreateClick = { showCreate = true },
                 onToggleGroupPin = onToggleGroupPin,
                 onUpdateGroup = onUpdateGroup,
+                telemetry = telemetry,
+                onRefreshTelemetry = onRefreshTelemetry,
                 modifier = Modifier
                     .width(listPaneWidth)
                     .fillMaxHeight()
@@ -299,7 +304,9 @@ fun GroupsPage(
                     onOpenGroup = { openGroupId = it.id },
                     onCreateClick = { showCreate = true },
                     onToggleGroupPin = onToggleGroupPin,
-                    onUpdateGroup = onUpdateGroup
+                    onUpdateGroup = onUpdateGroup,
+                    telemetry = telemetry,
+                    onRefreshTelemetry = onRefreshTelemetry
                 )
             }
         }
@@ -383,6 +390,8 @@ private fun GroupListView(
     onCreateClick: () -> Unit,
     onToggleGroupPin: (LocalGroup) -> Unit,
     onUpdateGroup: (LocalGroup, String, List<String>) -> Unit,
+    telemetry: HomeTelemetry? = null,
+    onRefreshTelemetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptive = LocalMuseAdaptive.current
@@ -410,8 +419,17 @@ private fun GroupListView(
                     "${groups.size} grup terdaftar"
                 } else {
                     "Diskusi lokal & estafet balasan antar-sesi muse.ai"
-                }
+                },
+                telemetry = telemetry
             ) {
+                if (!isSplitPane && onRefreshTelemetry != null) {
+                    MuseIconAction(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Segarkan status",
+                        onClick = onRefreshTelemetry,
+                        active = telemetry?.isProbing == true
+                    )
+                }
                 MuseActionButton(
                     label = if (isSplitPane || adaptive.isSmallPhone) "Buat" else "Buat grup",
                     icon = Icons.Rounded.Add,

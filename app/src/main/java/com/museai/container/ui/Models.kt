@@ -117,9 +117,36 @@ data class HomeTelemetry(
     val museOnline: Boolean? = null,
     val museLatencyMs: Long? = null,
     val museHttpStatus: Int? = null,
+    val publicIp: String? = null,
+    val publicCountry: String? = null,
+    val publicCountryCode: String? = null,
+    val isUsingProxy: Boolean = false,
+    val proxyFallbackDirect: Boolean = false,
     val isProbing: Boolean = false,
     val lastUpdatedText: String = "-"
 )
+
+fun countryCodeToFlagEmoji(code: String?): String {
+    val clean = code?.trim()?.uppercase().orEmpty()
+    if (clean.length != 2 || clean == "XX" || clean == "T1") return "🌐"
+    if (clean[0] !in 'A'..'Z' || clean[1] !in 'A'..'Z') return "🌐"
+    val first = clean[0].code - 'A'.code + 0x1F1E6
+    val second = clean[1].code - 'A'.code + 0x1F1E6
+    return String(Character.toChars(first)) + String(Character.toChars(second))
+}
+
+fun formatCountryDisplay(country: String?, countryCode: String?): String? {
+    val cleanCountry = country?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanCode = countryCode?.trim()?.uppercase()?.takeIf {
+        it.length == 2 && it != "XX" && it != "T1"
+    }
+    return when {
+        cleanCountry != null && cleanCode != null -> "$cleanCountry ($cleanCode)"
+        cleanCountry != null -> cleanCountry
+        cleanCode != null -> cleanCode
+        else -> null
+    }
+}
 
 @Immutable
 data class LocalGroup(
